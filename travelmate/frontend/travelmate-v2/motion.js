@@ -10,7 +10,7 @@
   if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   const BLOCKS = [
-    '.hero-copy > *', '.hero-photo', '.page-intro', '.tm-head', '.tm-admin-head', '.tm-section > .eyebrow', '.tm-section > h2',
+    '.page-intro', '.tm-head', '.tm-admin-head', '.tm-section > .eyebrow', '.tm-section > h2', '.tm-cinema-grid > *',
     '.tm-feature-grid > *', '.tm-preview-main', '.tm-preview-side > *', '.tm-dest-grid > *', '.tm-chat-demo', '.tm-trip-grid > *', '.api-grid > *', '.tm-stats > *',
     '.api-card', '.tm-plan-card', '.tm-account-card', '.tm-table-wrap', '.tm-stop', '.tm-weather', '.tm-cta', '.tm-doc > *',
     '.tm-loading', '.tm-empty', '.tm-auth', '.tm-timeline > *',

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TravelMate — Qua màn sương</title>
+<style>
+*{box-sizing:border-box}html{background:#f7e4d5;color:#243b35;font-family:Arial,sans-serif}body{margin:0}a{color:inherit}button,input,select{font:inherit}button,a,input,select{touch-action:manipulation}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #b36e32;outline-offset:5px}
+.journey{height:340svh;position:relative}.stage{position:sticky;top:0;height:100svh;min-height:620px;overflow:hidden;isolation:isolate;background:#d4b9b6}.scene{position:absolute;inset:0;overflow:hidden;z-index:-2}.layer{position:absolute;width:100%;height:100%;object-fit:cover;object-position:center bottom;inset:0;pointer-events:none;will-change:transform}.sky{transform:scale(1.07)}.distant{transform:translateY(25%) scale(1.08)}.foreground{transform:translateY(55%) scale(1.12)}.mist{transform:translateY(-12%) scale(1.4);opacity:.95}.shade{position:absolute;inset:0;background:linear-gradient(#21363c35,transparent 50%,#152a2715);pointer-events:none}
+header{position:absolute;top:0;left:0;right:0;z-index:10;display:flex;align-items:center;justify-content:space-between;padding:24px 5%;color:#fff;border-bottom:1px solid #ffffff40}.brand{font-size:24px;font-weight:700;text-decoration:none;letter-spacing:-1px}.brand span{color:#f7d9b0}header>a:last-child{font-size:12px;text-decoration:none;border:1px solid #ffffff90;border-radius:30px;padding:12px 18px}
+.title{position:absolute;top:21%;left:5%;right:5%;text-align:center;color:white;text-shadow:0 3px 30px #58423b30;pointer-events:none}.eyebrow{font-size:11px;letter-spacing:4px;text-transform:uppercase}.title h1{font-size:clamp(56px,10vw,145px);font-weight:400;letter-spacing:-6px;line-height:1.02;margin:24px 0}.title h1 em{font-family:Georgia,serif}.title>p:last-child{font-size:15px;line-height:1.8}.chapter{position:absolute;left:7%;top:35%;max-width:440px;color:white;opacity:0;transform:translateY(30px);text-shadow:0 2px 20px #122f2b60}.chapter h2{font:400 clamp(36px,5vw,65px)/1.1 Georgia,serif;margin:14px 0}.chapter p{line-height:1.8;font-size:15px}
+.planner{position:absolute;bottom:15%;left:50%;width:min(980px,90%);transform:translate(-50%,45px);opacity:0;visibility:hidden;background:#fff8efed;backdrop-filter:blur(16px);border:1px solid #ffffff90;border-radius:24px;padding:28px;box-shadow:0 20px 80px #263c3530}.planner h2{font:400 30px Georgia,serif;margin:0 0 8px}.planner p{font-size:13px;color:#626d60;margin:0 0 23px}.fields{display:grid;grid-template-columns:1.5fr 1fr 1fr auto;gap:12px;align-items:end}label{display:grid;gap:8px;font-size:11px;color:#617166}input,select{min-width:0;width:100%;background:#fff;border:1px solid #d8ddd0;border-radius:9px;color:#243b35;padding:13px;min-height:48px}.fields button{background:#254b3f;color:white;border:0;border-radius:9px;padding:15px 23px;min-height:48px;cursor:pointer}.status{font-size:12px!important;margin-top:10px!important;margin-bottom:0!important}
+.controls{position:absolute;bottom:25px;left:5%;right:5%;display:flex;align-items:center;gap:20px;color:white;z-index:9}.controls label{color:white;white-space:nowrap;font-size:11px}.controls input{min-height:24px;padding:0;border:0;width:180px;accent-color:#f5dfbe;cursor:pointer}.controls button{border:1px solid #ffffff90;border-radius:30px;background:#27433855;color:white;padding:10px 16px;min-height:44px;font-size:11px;cursor:pointer}.controls .hint{margin-left:auto;font-size:11px;letter-spacing:1px}.progress{position:absolute;bottom:0;left:0;height:3px;width:100%;transform:scaleX(0);transform-origin:left;background:#eec599}
+.after{max-width:1050px;margin:auto;padding:90px 30px 100px;display:grid;grid-template-columns:1fr 1fr;gap:60px}.after h2{font:400 clamp(32px,4vw,52px)/1.15 Georgia,serif;margin:0}.after p{font-size:15px;line-height:1.9;color:#697266;margin-top:0}.after small{display:block;font-size:11px;line-height:1.8;color:#6d766d}.after a{display:inline-block;margin-top:16px;font-size:14px}
+.load-error{position:absolute;bottom:80px;left:5%;padding:12px 18px;background:#fff4dd;color:#523b2c;border-radius:12px;z-index:12;font-size:13px}.load-error:empty{display:none}
+@media(max-width:650px){.stage{min-height:650px}.title{top:22%}.title h1{font-size:65px;letter-spacing:-3px}.title>p:last-child{font-size:13px}.layer{width:155%;max-width:none;left:-27.5%;object-fit:cover}.chapter{left:7%;right:7%;top:26%}.chapter h2{font-size:42px}.planner{padding:22px;bottom:18%}.planner h2{font-size:27px}.fields{grid-template-columns:1fr 1fr}.fields label:first-child{grid-column:1/-1}.fields button{grid-column:1/-1}.controls{flex-wrap:wrap;gap:10px}.controls .hint{width:100%;margin:0;font-size:10px}.controls input{width:140px}.after{grid-template-columns:1fr;gap:25px;padding-top:60px}.eyebrow{font-size:9px;letter-spacing:2px}}
+@media(prefers-reduced-motion:reduce){.journey{height:auto}.stage{height:900px}.layer{will-change:auto}.controls{display:none}.title{display:none}.chapter{top:15%}.planner{bottom:10%}}
+</style>
+</head>
+<body>
+<main>
+<section class="journey" aria-label="Hành trình qua màn sương">
+<div class="stage">
+<div class="scene" aria-hidden="true">
+<img class="layer sky" src="assets/mountain/sky.png" alt="" fetchpriority="high">
+<img class="layer distant" src="assets/mountain/distant.png" alt="">
+<img class="layer foreground" src="assets/mountain/foreground.png" alt="">
+<img class="layer mist" src="assets/mountain/mist.png" alt="">
+<div class="shade"></div>
+</div>
+<header><a class="brand" href="index.html?view=home">travelmate<span>.</span></a><a href="#plan">Bắt đầu hành trình ↗</a></header>
+<div class="title"><p class="eyebrow">VIỆT NAM · MỘT GÓC NHÌN KHÁC</p><h1>Qua màn sương.<br><em>Chạm miền mới.</em></h1><p>Cuộn xuống để mở ra hành trình của bạn.</p></div>
+<div class="chapter"><p class="eyebrow">KHI NHỮNG NGỌN NÚI HIỆN RA</p><h2>Có những nơi,<br>chỉ muốn đi ngay.</h2><p>Những dãy núi nối nhau, một buổi sáng thật chậm.<br>Chuyến đi bắt đầu từ một chút tò mò.</p></div>
+<section class="planner" id="plan" aria-label="Bắt đầu lập lịch trình" inert>
+<h2>Đi đâu trong chuyến tới?</h2><p>Chọn điểm đến và thời gian. TravelMate giúp bạn lên kế hoạch.</p>
+<form><div class="fields"><label>Điểm đến<select name="destination"><option>Hà Giang</option><option>Sa Pa</option><option>Ninh Bình</option><option>Huế</option></select></label><label>Ngày đi<input type="date" name="start" required></label><label>Ngày về<input type="date" name="end" required></label><button type="submit">Lên lịch trình ↗</button></div><p class="status" role="status"></p></form>
+</section>
+<div class="controls"><label for="scrub">Tiến trình cảnh<input id="scrub" type="range" min="0" max="100" value="0" aria-label="Tiến trình cảnh núi"></label><button type="button" id="replay">Xem lại ↺</button><span class="hint">CUỘN ĐỂ KHÁM PHÁ ↓</span></div>
+<div class="load-error" hidden><p role="status">Ảnh chưa tải được. Chọn bốn ảnh trời, núi xa, núi gần và sương đã tải về để xem demo.</p><label>Chọn bộ ảnh<input id="asset-files" type="file" accept="image/png" multiple></label></div><div class="progress" aria-hidden="true"></div>
+</div>
+</section>
+<section class="after"><h2>Một hành trình.<br>Rất riêng bạn.</h2><div><p>Từ địa điểm và thời tiết đến chi phí dự kiến, kết nối mọi thứ trong một lịch trình có thể lưu và chỉnh sửa.</p><small>Cảnh minh họa AI lấy cảm hứng từ núi miền Bắc Việt Nam.</small><a href="#plan">Chọn điểm đến của bạn ↗</a></div></section>
+</main>
+<script>
+(() => {
+  'use strict';
+  const get = selector => document.querySelector(selector);
+  const journey = get('.journey'), stage = get('.stage'), slider = get('#scrub');
+  const sky = get('.sky'), distant = get('.distant'), foreground = get('.foreground'), mist = get('.mist');
+  const title = get('.title'), chapter = get('.chapter'), planner = get('.planner'), progress = get('.progress');
+  const preference = matchMedia('(prefers-reduced-motion: reduce)');
+  const clamp = value => Math.max(0, Math.min(1, value));
+  const smooth = value => { const x = clamp(value); return x*x*(3-2*x); };
+  let frame;
+  function render(p) {
+    const reveal = smooth(p / .7), opening = smooth((p - .55) / .35);
+    sky.style.transform = `translateY(${-p * 3}%) scale(1.07)`;
+    distant.style.transform = `translateY(${25 - reveal * 25}%) scale(${1.08 - p * .04})`;
+    foreground.style.transform = `translateY(${55 - reveal * 55}%) scale(${1.12 - p * .06})`;
+    mist.style.transform = `translateY(${-12 + reveal * 52}%) scale(${1.4 + p * .15})`;
+    mist.style.opacity = .95 - reveal * .8;
+    title.style.opacity = 1 - smooth((p - .08) / .25);
+    title.style.transform = `translateY(${-p * 100}px)`;
+    chapter.style.opacity = smooth((p - .25) / .2) * (1 - opening);
+    chapter.style.transform = `translateY(${(1 - reveal) * 30}px)`;
+    planner.style.opacity = opening;
+    planner.style.transform = `translate(-50%,${(1 - opening) * 45}px)`;
+    planner.style.visibility = opening > .05 ? 'visible' : 'hidden';
+    planner.inert = opening < .85;
+    progress.style.transform = `scaleX(${p})`;
+    slider.value = Math.round(p * 100);
+  }
+  function paint() {
+    frame = undefined;
+    const rect = journey.getBoundingClientRect();
+    const distance = Math.max(1, journey.offsetHeight - stage.offsetHeight);
+    render(preference.matches ? 1 : clamp(-rect.top / distance));
+  }
+  function schedule() { if (frame === undefined) frame = requestAnimationFrame(paint); }
+  function seek(p) {
+    const top = scrollY + journey.getBoundingClientRect().top;
+    scrollTo({top: top + Math.max(0, journey.offsetHeight - stage.offsetHeight) * p, behavior:'instant'});
+    render(preference.matches ? 1 : p);
+  }
+  addEventListener('scroll', schedule, {passive:true});
+  addEventListener('resize', schedule);
+  preference.addEventListener('change', schedule);
+  slider.addEventListener('input', () => seek(Number(slider.value) / 100));
+  get('#replay').addEventListener('click', () => seek(0));
+  document.querySelectorAll('a[href="#plan"]').forEach(link => link.addEventListener('click', e => {
+    e.preventDefault(); seek(1); planner.querySelector('select').focus({preventScroll:true});
+  }));
+  const assets = [
+    [sky, 'libfile_44f366e9fa50819187e5ef4c40e21698', /sky/i],
+    [distant, 'libfile_01be2002326c8191a357a448d59f6e0e', /distant/i],
+    [foreground, 'libfile_8cc4e8d3a2e48191a136d83f03d7843c', /foreground/i],
+    [mist, 'libfile_93f5c8aef9188191b7acb1cb87a97a97', /mist/i],
+  ];
+  assets.forEach(([img, id]) => {
+    img.addEventListener('error', () => {
+      if (!img.dataset.fallback) {
+        img.dataset.fallback = '1';
+        img.src = `https://chatgpt.com/api/library/files/${id}/download`;
+      } else get('.load-error').hidden = false;
+    });
+    // Images may fail before the script installs listeners when opened from disk.
+    if (img.complete && !img.naturalWidth) img.dispatchEvent(new Event('error'));
+  });
+  get('#asset-files').addEventListener('change', event => {
+    const files = [...event.target.files];
+    assets.forEach(([img, , pattern]) => {
+      const file = files.find(candidate => pattern.test(candidate.name));
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      img.addEventListener('load', () => {
+        URL.revokeObjectURL(url);
+        if (assets.every(([layer]) => layer.complete && layer.naturalWidth)) get('.load-error').hidden = true;
+      }, {once:true});
+      img.src = url;
+    });
+  });
+  const form = planner.querySelector('form');
+  const iso = date => { const d = new Date(date); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
+  const date = new Date();
+  form.elements.start.min = form.elements.end.min = iso(date);
+  date.setDate(date.getDate() + 1); form.elements.start.value = iso(date);
+  date.setDate(date.getDate() + 2); form.elements.end.value = iso(date);
+  function dates() {
+    form.elements.end.min = form.elements.start.value;
+    if (form.elements.end.value < form.elements.start.value) form.elements.end.value = form.elements.start.value;
+    const days = (new Date(form.elements.end.value) - new Date(form.elements.start.value)) / 86400000;
+    form.elements.end.setCustomValidity(days > 13 ? 'Chuyến đi tối đa 14 ngày.' : '');
+  }
+  form.addEventListener('change', dates); dates();
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const params = new URLSearchParams(new FormData(form)); params.set('view', 'create');
+    if (location.protocol === 'file:') {
+      get('.status').textContent = `Đã chọn ${form.elements.destination.value}, từ ${form.elements.start.value} đến ${form.elements.end.value}. Mở demo qua máy chủ TravelMate để tạo lịch trình.`;
+      return;
+    }
+    location.href = '/?' + params;
+  });
+  paint();
+})();
+</script>
+</body>
+</html>

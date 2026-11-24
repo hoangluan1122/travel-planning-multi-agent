@@ -207,6 +207,17 @@
     if(el.start.value<today){el.start.value=plus(1);el.end.value=plus(2)}
     const wanted=(params.get('destination')||'').trim().slice(0,200);
     if(wanted)el.destination.value=wanted;
+    // Carry the introduction's trip fields into the full planning form.
+    const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+    const requestedStart=params.get('start')||'',requestedEnd=params.get('end')||'';
+    if(validDate(requestedStart)&&requestedStart>=today){
+      el.start.value=requestedStart;
+      if(el.end.value<requestedStart)el.end.value=requestedStart;
+    }
+    if(validDate(requestedEnd)&&requestedEnd>=el.start.value&&(new Date(requestedEnd)-new Date(el.start.value))/86400000<=13)el.end.value=requestedEnd;
+    el.end.min=el.start.value;
+    const requestedPeople=Number(params.get('people'));
+    if(Number.isInteger(requestedPeople)&&requestedPeople>=1&&requestedPeople<=50)el.people.value=requestedPeople;
     const hint=form.querySelector('#tm-budget-hint');
     const showBudget=()=>{const v=Number(el.budget.value),n=Number(el.people.value);if(hint)hint.textContent=v>0?`${money(v)}${n>1?` · khoảng ${money(Math.round(v/n))}/người`:''}`:''};
     el.budget.addEventListener('input',showBudget);el.people.addEventListener('input',showBudget);showBudget();

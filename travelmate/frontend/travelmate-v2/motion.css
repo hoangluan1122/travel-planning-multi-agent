@@ -18,14 +18,41 @@
 /* ---------- page changes ----------
    Each screen is a page load: the new page fades and rises in while the header stays put. (Cross-document
    View Transitions were tried: they throw "Transition was aborted" when a page redirects, e.g. loading -> plan.) */
-main.visible,#home.visible{animation:tm-page-in 420ms var(--ease-out) backwards}
+main.visible:not(#home){animation:tm-page-in 420ms var(--ease-out) backwards}
 @keyframes tm-page-in{from{opacity:0;transform:translateY(10px)}}
 
 /* ---------- blocks rise into view ---------- */
 [data-reveal]:not(.tm-in){opacity:0}
 [data-reveal].tm-in{animation:tm-rise var(--d-slow) var(--ease-out) var(--stagger,0ms) backwards}
 @keyframes tm-rise{from{opacity:0;transform:translateY(12px)}}
-.hero-photo[data-reveal].tm-in{animation-name:tm-fade;animation-duration:600ms}
+
+/* ---------- home: hero entrance ---------- */
+#home.visible .hero-photo{animation:tm-hero-reveal 920ms var(--ease-out) backwards}
+#home.visible .hero-photo>img{animation:tm-hero-image 3.4s var(--ease-out) backwards}
+#home.visible .hero-copy>*{animation:tm-hero-copy 760ms var(--ease-out) var(--hero-delay,140ms) backwards}
+#home.visible .hero-copy>h1{--hero-delay:220ms;animation-name:tm-hero-title}
+#home.visible .hero-copy>p{--hero-delay:330ms}
+#home.visible .hero-copy>.tm-quick{--hero-delay:410ms}
+#home.visible .hero-copy>.tm-quick-chips{--hero-delay:490ms}
+#home.visible .hero-copy>.quiet{--hero-delay:560ms}
+#home.visible .hero-copy:focus-within>*{animation:none}
+
+@keyframes tm-hero-reveal{
+  from{clip-path:inset(12% 7% 12% 7% round 32px);opacity:.35}
+  to{clip-path:inset(0 round 32px);opacity:1}
+}
+@keyframes tm-hero-image{
+  from{transform:scale(1.17) translateY(3%)}
+  to{transform:scale(1)}
+}
+@keyframes tm-hero-title{
+  from{clip-path:inset(100% -24px 0);translate:0 46px;opacity:0}
+  to{clip-path:inset(-24px);translate:0 0;opacity:1}
+}
+@keyframes tm-hero-copy{
+  from{translate:0 26px;opacity:0}
+  to{translate:0 0;opacity:1}
+}
 
 /* ---------- header ---------- */
 header{transition:box-shadow var(--d) var(--ease-out),background-color var(--d) var(--ease-out)}
@@ -97,17 +124,25 @@ input,select,textarea{transition:border-color var(--d-fast) var(--ease-out),box-
 @keyframes tm-msg-in-right{from{opacity:0;transform:translate(10px,8px)}}
 
 /* ---------- home: itinerary preview (home.js) ---------- */
-.tm-pv-panel{transition:opacity 180ms var(--ease-in-out),transform 180ms var(--ease-in-out)}
+.tm-pv-panel{transition:opacity 140ms var(--ease-out),transform 140ms var(--ease-out)}
 .tm-pv-panel.out{opacity:0;transform:translateY(4px)}
-.tm-pv-stops li{animation:tm-rise 320ms var(--ease-out) calc(var(--i,0) * 40ms) backwards}
+.tm-preview-main:is(.tm-in,:not([data-reveal])) .tm-pv-stops li{
+  animation:tm-stop-in 540ms var(--ease-out) calc(var(--i,0) * 65ms) backwards
+}
+@keyframes tm-stop-in{from{opacity:0;transform:translateX(-20px)}}
 .tm-pv-stops li,.tm-pv-stops li[data-place]:hover{transition:background-color var(--d-fast)}
 .tm-pv-pin-body{transition:transform 320ms var(--ease-out)}
 .tm-pv-pin circle{transition:fill var(--d) var(--ease-out)}
-.tm-pv-route.draw{animation:tm-route 700ms var(--ease-out) both}
-@keyframes tm-route{from{stroke-dashoffset:60;opacity:0}to{stroke-dashoffset:0;opacity:1}}
+.tm-pv-route-trace{
+  fill:none;stroke:var(--teal);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;
+  stroke-dasharray:1;stroke-dashoffset:1;opacity:0
+}
 .tm-preview-tabs button{transition:background-color var(--d) var(--ease-out),color var(--d),box-shadow var(--d)}
-.tm-pv-bar span{transform-origin:left center;animation:tm-grow 900ms var(--ease-out) backwards}
-.tm-pv-bar span:nth-child(2){animation-delay:80ms}.tm-pv-bar span:nth-child(3){animation-delay:160ms}.tm-pv-bar span:nth-child(4){animation-delay:240ms}
+.tm-preview-tabs::before{transition:transform 240ms var(--ease-out)}
+.tm-preview-tabs button:not(:disabled):active{transform:none}
+.tm-pv-bar span{transform-origin:left center}
+.tm-pv-card:is(.tm-in,:not([data-reveal])) .tm-pv-bar span{animation:tm-grow 900ms var(--ease-out) var(--bar-delay,0ms) backwards}
+.tm-pv-bar span:nth-child(2){--bar-delay:80ms}.tm-pv-bar span:nth-child(3){--bar-delay:160ms}.tm-pv-bar span:nth-child(4){--bar-delay:240ms}
 
 /* ---------- small things ---------- */
 details>summary{transition:color var(--d-fast)}

@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "travelmate-demo",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "cd travelmate; $env:TRAVELMATE_MODE='demo'; $env:TRAVELMATE_DATABASE_URL=''; $env:TRAVELMATE_DB=\"$env:TEMP\\travelmate-motion-demo.sqlite3\"; $env:TRAVELMATE_ADMIN_EMAIL='admin@demo.test'; $env:TRAVELMATE_API_TOKEN='demo-operator-token'; uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8010"],
+      "port": 8010
+    },
+    {
+      "name": "travelmate-photos",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "C:\\Users\\Admin\\Documents\\travel-planning-multi-agent\\travelmate\\.venv\\Scripts\\python.exe C:\\Users\\Admin\\AppData\\Local\\Temp\\claude\\1962333f01d8e894\\e4f99d69-cd2e-4508-a290-1cc35aeba26c\\scratchpad\\run_photos_server.py"],
+      "port": 8012
+    }
+  ]
+}

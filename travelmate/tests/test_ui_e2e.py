@@ -264,6 +264,45 @@ SETTLED_JS = """async () => {
 }"""
 
 
+def test_preview_motion_preference_and_rapid_selection(server, browser):
+    context = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="no-preference")
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    try:
+        page.goto(server, wait_until="domcontentloaded")
+        page.wait_for_selector(".tm-pv-stops li")
+        assert page.locator(".hero-copy h1").evaluate("el => getComputedStyle(el).animationName") == "tm-hero-title"
+        trace = page.locator(".tm-pv-route-trace")
+        assert trace.evaluate("el => el.getAnimations().length") == 0
+        page.locator(".tm-pv-map").scroll_into_view_if_needed()
+        page.wait_for_function("document.querySelector('.tm-pv-route-trace').getAnimations().length === 1")
+        # Interrupt the outgoing transition, then change the OS preference without a reload.
+        page.evaluate("""() => {
+          document.querySelector('#tm-pv-tab-1').click();
+          document.querySelector('#tm-pv-tab-2').click();
+        }""")
+        page.emulate_media(reduced_motion="reduce")
+        page.wait_for_function("document.querySelector('#tm-pv-panel').getAttribute('aria-labelledby') === 'tm-pv-tab-2' && !document.querySelector('#tm-pv-panel').classList.contains('out')")
+        assert page.inner_text("[data-pv-tickets]").startswith("300.000")
+        assert "300.000" in page.inner_text(".tm-pv-announcement")
+        assert page.get_attribute("#tm-pv-panel", "aria-busy") is None
+        assert trace.evaluate("el => el.getAnimations().length") == 0
+        assert page.locator(".hero-photo img").evaluate("el => getComputedStyle(el).animationName") == "none"
+        page.locator("#tm-pv-tab-2").focus()
+        page.keyboard.press("Home")
+        assert page.get_attribute("#tm-pv-tab-0", "aria-selected") == "true"
+        assert page.inner_text("[data-pv-tickets]").startswith("200.000")
+        page.keyboard.press("Tab")
+        assert page.evaluate("document.activeElement.id") == "tm-pv-panel"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert page.locator(".tm-pv-map").bounding_box()["y"] > page.locator("#tm-pv-panel").bounding_box()["y"]
+        assert page.locator("#tm-pv-tab-0").bounding_box()["height"] >= 44
+        assert not errors, errors
+    finally:
+        context.close()
+
+
 def test_motion_reveals_everything_and_sound_can_be_switched_on(server, browser):
     """Blocks rise in as they are scrolled to and none stays hidden; reduced motion turns it off;
     the footer sound switch starts off and is remembered; the home itinerary preview switches day."""

@@ -1,0 +1,79 @@
+﻿Mã TC,Mục tiêu,Kết quả thực tế,Trạng thái
+TC-FE-01,Trang chủ tải đầy đủ,"h1='Những chuyến đi.
+Rất riêng bạn.', 6 link ở header, 13 thẻ điểm đến, ảnh lỗi: không, chữ có dấu: có",Pass
+TC-FE-02,Menu điều hướng tới các mục chính,"Khám phá→explore, nổi bật: ['Khám phá']; Tạo chuyến đi→create, nổi bật: ['Tạo chuyến đi']; Chuyến đi của tôi→saved, nổi bật: ['Chuyến đi của tôi']; Đăng nhập→login, không có mục nổi bật",Pass
+TC-FE-03,Thẻ điểm đến bấm được (Đà Nẵng),"mở create, ô điểm đến = 'Đà Nẵng'",Pass
+TC-FE-04,Logo quay về trang chủ,sau khi bấm logo: view=home,Pass
+TC-FE-05,Nút kêu gọi tạo kế hoạch ở hero,"sau khi bấm 'Lên lịch trình': view=create, ô điểm đến='Huế'",Pass
+TC-FE-06,"Cuộn trang, hiệu ứng không che nội dung",không phần tử nào bị khối khác che,Pass
+TC-FE-07,Liên kết chân trang,"14 link; nội bộ lỗi: không; link ngoài (không mở): người đóng góp OpenStreetMap, Open-Meteo",Pass
+TC-FE-08,Tải lại trang giữ nguyên bố cục,"sau 2 lần F5: h1='Những chuyến đi.
+Rất riêng bạn.', tràn ngang -15px",Pass
+TC-FE-09,Đăng ký tài khoản mới,cần cờ --register (tạo tài khoản mới),Bỏ qua
+TC-FE-10,Đăng ký email đã tồn tại,cần TM_EMAIL/TM_PASSWORD; cần cờ --register (tạo tài khoản mới),Bỏ qua
+TC-FE-11,Đăng ký email sai định dạng,"ô email hợp lệ=False, báo: 'Vui lòng bao gồm '@' trong địa chỉ email. 'abc.com' bị thiếu '@'.', vẫn ở signup",Pass
+TC-FE-12,Đăng ký mật khẩu quá ngắn,"mật khẩu '123' hợp lệ=False, tối thiểu 8 ký tự, báo: 'Hãy kéo dài văn bản này thành 8 ký tự trở lên (bạn hiện đang sử dụng 3 ký tự).'",Pass
+TC-FE-13,Đăng nhập đúng,cần TM_EMAIL/TM_PASSWORD,Bỏ qua
+TC-FE-14,Đăng nhập sai mật khẩu,cần TM_EMAIL/TM_PASSWORD,Bỏ qua
+TC-FE-15,Đăng nhập để trống,"ô bị báo thiếu: ['email', 'password'], vẫn ở login",Pass
+TC-FE-16,Hiện/ẩn mật khẩu,không có nút hiện/ẩn mật khẩu (con mắt) trong form đăng nhập,Fail
+TC-FE-17,Đăng xuất,cần TM_EMAIL/TM_PASSWORD,Bỏ qua
+TC-FE-18,Phiên đăng nhập giữ sau khi tải lại,cần TM_EMAIL/TM_PASSWORD,Bỏ qua
+TC-FE-19,Quên mật khẩu,cần TM_EMAIL/TM_PASSWORD,Bỏ qua
+TC-FE-20,Khách bị chặn trang cần đăng nhập,"trang hiện: 'CHUYẾN ĐI CỦA TÔI
+Chuyến đi của bạn.
+
+Đây là các lịch trình tạo trong lần truy cập này. Đăng nhập để lưu lâu dài, chỉnh '; /api/v1/me/trips=401; 0 chuyến",Pass
+TC-FE-21,Autocomplete điểm đến có dấu,gợi ý: ['Huế']; bấm chuột chọn → ô = 'Huế',Pass
+TC-FE-22,Autocomplete gõ không dấu,gợi ý: ['Đà Nẵng']; chọn bằng ↓ Enter: 'Đà Nẵng',Pass
+TC-FE-23,Autocomplete không có kết quả,thông báo: 'Không có gợi ý phù hợp. Bạn vẫn có thể dùng tên vừa gõ.',Pass
+TC-FE-24,"Chọn ngày đi/về hợp lệ, hiện số ngày",ngày 2026-12-28 → 2026-12-30 hợp lệ=True; số ngày hiện trên form: không thấy,Fail
+TC-FE-25,Ngày đi trong quá khứ,"ngày đi 2026-12-20: hợp lệ=False, báo 'Giá trị phải là 21/12/2026 hoặc muộn hơn.', vẫn ở create",Pass
+TC-FE-26,Ngày về trước ngày đi,cần TM_EMAIL/TM_PASSWORD,Bỏ qua
+TC-FE-27,Chuyến quá dài trên 14 ngày,cần TM_EMAIL/TM_PASSWORD,Bỏ qua
+TC-FE-28,Ngân sách hiển thị định dạng tiền dễ đọc,ô ngân sách = '5000000'; chữ định dạng trên form: 5.000.000 ₫,Pass
+TC-FE-29,Ngân sách 0 hoặc âm,"0: hợp lệ=False, báo 'Giá trị phải lớn hơn hoặc bằng 1000.'; -1000: hợp lệ=False, báo 'Giá trị phải lớn hơn hoặc bằng 1000.'",Pass
+TC-FE-30,Số khách biên 0/1/50/51,0: báo lỗi: Giá trị phải lớn hơn hoặc bằng 1.; 1: nhận; 50: nhận; 51: báo lỗi: Giá trị phải nhỏ hơn hoặc bằng 50.,Pass
+TC-FE-31,Chọn sở thích,"tích Biển & thiên nhiên + Ẩm thực, bỏ Ẩm thực → gửi đi: ['Biển & thiên nhiên']",Pass
+TC-FE-32,Gửi form thiếu điểm đến,form gửi đi 0 lần; con trỏ ở ô 'destination'; báo: 'Vui lòng điền vào trường này.',Pass
+TC-FE-33,Bấm gửi hai lần liên tiếp chỉ tạo một yêu cầu,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-34,Trạng thái chờ khi tạo kế hoạch,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-35,Lịch trình theo ngày,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-36,Đủ bữa ăn mỗi ngày,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-37,Ngân sách hiển thị và cảnh báo vượt,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-38,Self-check hiển thị khớp lịch,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-39,Chọn biển ở Đà Nẵng có biển thật,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-40,Chọn biển ở Huế phải được thông báo,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-41,Tên địa điểm có dấu,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-42,Không lặp địa điểm,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-43,Khoảng trống lịch có lý do,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-44,Thời tiết hiển thị,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-45,Chuyến 7 ngày hiển thị đủ,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-46,Danh sách chuyến đã lưu,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-47,Mở lại chuyến đã lưu,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-48,Sửa tiêu đề chuyến,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-49,Chia sẻ quyền xem (viewer),cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật); cần TM_EMAIL_B/TM_PASSWORD_B,Bỏ qua
+TC-FE-50,Chia sẻ quyền sửa (editor),cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật); cần TM_EMAIL_B/TM_PASSWORD_B,Bỏ qua
+TC-FE-51,Chia sẻ email chưa có tài khoản,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-52,Thu hồi quyền chia sẻ,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật); cần TM_EMAIL_B/TM_PASSWORD_B,Bỏ qua
+TC-FE-54,Hủy xóa chuyến,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-55,Tiêu đề chứa <script> (XSS),cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-53,Xóa chuyến,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-56,Trang chủ mobile 390px,tràn ngang 0px; nút thấp hơn 32px: không; chữ nhỏ hơn 12px: 0,Pass
+TC-FE-57,Menu mobile,menu mở: true; chọn Khám phá → explore,Pass
+TC-FE-58,Form tạo chuyến mobile,nút gửi thấy được: True; tràn ngang 0px; 2 ô ngày (bàn phím ảo che nút: cần thử trên điện thoại thật),Pass
+TC-FE-59,Kết quả lịch trình mobile,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-60,Desktop màn hình rộng 1440x900,"bề rộng thẻ điểm đến: [290]; lề trái 97px, phải 97px",Pass
+TC-FE-61,Đổi kích thước cửa sổ giữa chừng,trang chủ (chưa có chuyến): không bề rộng nào bị tràn ngang,Pass
+TC-FE-62,Danh sách chuyến rỗng,cần cờ --register (tạo tài khoản mới),Bỏ qua
+TC-FE-63,Mất mạng khi đang dùng,"mất mạng, gõ điểm đến: 'Không tải được gợi ý. Bạn vẫn có thể gõ tên điểm đến.'; bật mạng lại tải trang được: True",Pass
+TC-FE-64,Điểm đến không tồn tại khi tạo,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-65,Nút bấm có phản hồi khi chờ,cần TM_EMAIL/TM_PASSWORD; cần cờ --create (tạo chuyến thật),Bỏ qua
+TC-FE-66,Trang không tồn tại (404),"trang hiện: '{""detail"":""Not Found""}'; có link về trang chủ: False",Fail
+TC-FE-67,Tải trang chậm (Slow 4G),Slow 4G: thấy nội dung sau 6.0 giây,Pass
+TC-FE-68,Điều hướng bằng phím Tab,"thứ tự Tab: Bỏ qua điều hướng → ↗ travelmate . → Khám phá → Trợ lý AI → Tạo chuyến đi → Chuyến đi của tôi → Đăng nhập → Điểm đến → Ngày đi (không bắt buộc) → Ngày về (không bắt buộc) → Số người (không bắt buộc, → Lên lịch trình; không thấy vòng focus: không",Pass
+TC-FE-69,Điền và gửi form bằng bàn phím,Tab tới nút gửi: True; Enter gửi form: 1 lần (đã chặn không tạo chuyến thật),Pass
+TC-FE-70,Tương phản chữ,chữ tương phản thấp (chuẩn WCAG 4.5:1): không — chữ nằm trên ảnh cần xem bằng mắt,Pass
+TC-FE-71,Ảnh có mô tả thay thế (alt),2 ảnh; thiếu alt: không; alt rỗng (ảnh trang trí): 0; ảnh lỗi: 0,Pass
+TC-FE-72,Phóng to 200%,"home: tràn -15px, nút gửi bấm được True; create: tràn -15px, nút gửi bấm được True",Pass
+TC-FE-73,Nhãn ô nhập rõ ràng,ô thiếu nhãn: không có — mọi ô đều gắn nhãn (bấm nhãn sẽ vào đúng ô),Pass
