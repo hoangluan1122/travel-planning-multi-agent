@@ -175,7 +175,7 @@ báo lỗi và dừng ngay khi bài được nhận.
 | Thành phần | Trong TravelMate |
 |---|---|
 | Model | Gemini, qua Microsoft Agent Framework (MAF) |
-| Tools | Photon, Nominatim, Overpass (địa điểm, OpenStreetMap), OSRM (đường đi), Open-Meteo, MET Norway, Wikimedia (ảnh); công cụ đọc và nộp ở mục 6 |
+| Tools | Overture Maps (quán ăn, chỗ ở; file trích trên máy chủ), Photon, Nominatim, Overpass (địa điểm, OpenStreetMap), OSRM (đường đi), Open-Meteo, MET Norway, Wikimedia (ảnh); công cụ đọc và nộp ở mục 6 |
 | Knowledge | Wikipedia, Wikivoyage, bảng giá vé, giá tham khảo, ranh giới tỉnh: [`knowledge.md`](knowledge.md) |
 | Context | Mục 6; `request_id` nối log của một lần chạy |
 | Memory | Ngắn hạn: phiên chat (`TripSlots`, 12 tin gần nhất). Dài hạn: chuyến đi, hội thoại và sở thích trong tài khoản; sở thích được điền sẵn vào form |
@@ -206,7 +206,8 @@ Agent `memory` đọc được sở thích lưu riêng ở máy chủ, nhưng b�
 | Planner | Xếp lịch theo luật, có cảnh báo |
 | Concierge | Định tuyến theo từ khoá |
 | Hướng dẫn viên | Trích nguyên văn nguồn đã tìm được |
-| Photon | Tìm cùng loại địa điểm trên Nominatim (OpenStreetMap trực tiếp); cả hai lỗi thì báo nguồn bận, không dùng danh sách cũ |
+| Photon | Tìm cùng loại địa điểm trên Nominatim (OpenStreetMap trực tiếp); cả hai lỗi thì dùng file Overture (nếu có), rồi mới báo nguồn bận |
+| Overture (quán ăn, chỗ ở) | Không có file hoặc không có kết quả thì hỏi OpenStreetMap như trên |
 | OSRM (đường đi) | Bản đồ nối thẳng các điểm, ghi rõ là đường chim bay |
 | Open-Meteo | MET Norway (khoảng 10 ngày); ngày xa hơn thử thời tiết các năm trước |
 | Cả hai nguồn thời tiết | Vẫn có lịch, kèm cảnh báo chưa xác minh thời tiết |
