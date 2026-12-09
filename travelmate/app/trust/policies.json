@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "about": "Who may do what. Read by app/trust/policy.py; doc: docs/bao-mat/phan-quyen.md. A deny wins over any allow; nothing matching means deny. 'when' lists conditions that must all hold (code names in policy.CONDITIONS).",
+  "policies": [
+    {"id": "locked-account", "model": "ABAC", "effect": "deny", "actions": ["*"],
+     "when": ["account_locked"], "why": "A locked account can do nothing, even with a session still open."},
+
+    {"id": "admin-console", "model": "RBAC", "effect": "allow", "actions": ["admin:*"],
+     "when": ["role:admin"], "why": "Admins manage users, places, reviews and messages."},
+    {"id": "unlimited-ai", "model": "RBAC", "effect": "allow", "actions": ["ai:unlimited"],
+     "when": ["role:admin"], "why": "Admins are not held to the daily AI limits."},
+    {"id": "operator-ai", "model": "RBAC", "effect": "allow", "actions": ["ai:unlimited"],
+     "when": ["role:operator"], "why": "The operator token (scripts, live check) is not limited."},
+    {"id": "see-hidden-places", "model": "RBAC", "effect": "allow", "actions": ["place:read_hidden"],
+     "when": ["role:admin"], "why": "Admins still open a place they hid."},
+
+    {"id": "trip-owner", "model": "ReBAC", "effect": "allow", "resource": "trip", "actions": ["trip:*"],
+     "when": ["owner"], "why": "The owner of a trip may do anything with it."},
+    {"id": "trip-editor", "model": "ReBAC", "effect": "allow", "resource": "trip", "actions": ["trip:read", "trip:edit", "trip:leave"],
+     "when": ["shared:editor"], "why": "A companion invited as editor may view and change the plan."},
+    {"id": "trip-viewer", "model": "ReBAC", "effect": "allow", "resource": "trip", "actions": ["trip:read", "trip:leave"],
+     "when": ["shared:viewer"], "why": "A companion invited as viewer may only view it."},
+
+    {"id": "ended-trip-frozen-for-guests", "model": "ABAC", "effect": "deny", "resource": "trip", "actions": ["trip:edit"],
+     "when": ["not_owner", "trip_ended"], "why": "Once a trip is over only its owner may still change it."},
+    {"id": "share-limit", "model": "ABAC", "effect": "deny", "resource": "trip", "actions": ["trip:share"],
+     "when": ["shares_full"], "why": "A trip is shared with at most 10 people."}
+  ]
+}

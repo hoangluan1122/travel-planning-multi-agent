@@ -7,7 +7,7 @@ Tất cả màn hình trong thiết kế đã nối với backend thật. Không
 | Đăng ký / Đăng nhập | `?view=signup`, `?view=login` | Tạo tài khoản, đăng nhập; phiên lưu trên trình duyệt |
 | Quên mật khẩu | `?view=forgot` | Tạo link đặt lại (30 phút), đặt mật khẩu mới qua `?view=forgot&reset=…` |
 | Tài khoản | `?view=profile` | Sửa tên, sở thích (điền sẵn khi tạo chuyến), đổi mật khẩu, xem đánh giá của mình, đăng xuất, xoá tài khoản |
-| Chuyến đi của tôi | `?view=saved` | Danh sách chuyến đã lưu: mở, đổi tên, chỉnh sửa, xoá |
+| Chuyến đi của tôi | `?view=saved` | Danh sách chuyến đã lưu: mở, đổi tên, chỉnh sửa, xoá; **chia sẻ** cho bạn đồng hành (chỉ xem / cùng sửa) và chuyến đi người khác chia sẻ cho mình |
 | Lịch trình | `?view=plan` | Lịch tạo khi đã đăng nhập được tự lưu vào tài khoản; chưa lưu thì có nút “Lưu vào tài khoản”. Khung chi phí: tổng ước tính, đủ/sát/vượt ngân sách, biểu đồ theo khoản, nguồn giá, gợi ý tiết kiệm |
 | Chỉnh sửa lịch trình | `?view=edit&id=…` | Đổi giờ, bỏ hoạt động, thêm địa điểm yêu thích, đổi tên, **dời cả chuyến sang ngày khác**, **xếp lại tự động**, **nhập chi phí lưu trú/ăn uống/di chuyển**, **đổi mức chi tiêu**; chi phí được tính lại và lịch được tự kiểm tra |
 | Trợ lý AI | `?view=chat` | Hỏi nhiều việc trong một câu (“lên lịch và báo thời tiết”); khi đăng nhập, cuộc trò chuyện được lưu (mở lại, xoá) và lịch tạo trong chat tự vào “Chuyến đi của tôi” |
@@ -158,6 +158,8 @@ Tìm có phân biệt dấu tiếng Việt: “lăng” không còn ra “Làng�
 - Mật khẩu băm bằng scrypt có salt riêng. Token phiên và token đặt lại là chuỗi ngẫu nhiên 32 byte;
   trong DB chỉ lưu SHA-256 của chúng.
 - Mọi truy vấn SQL dùng tham số. Mọi nội dung người dùng được escape khi hiển thị.
+- Phân quyền tập trung theo chính sách (RBAC, ABAC, ReBAC, PBAC): `app/trust/policies.json` và `app/trust/policy.py`;
+  chi tiết ở [`docs/bao-mat/phan-quyen.md`](../bao-mat/phan-quyen.md).
 
 ## Kiểm thử (05/11/2026)
 
