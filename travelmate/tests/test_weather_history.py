@@ -58,6 +58,22 @@ async def test_a_failed_year_is_skipped_and_a_dead_archive_gives_nothing():
     assert await WeatherHistory(transport=dead).typical(15.88, 108.33, [date(2026, 12, 8)]) == []
 
 
+@pytest.mark.asyncio
+async def test_nasa_power_answers_when_the_archive_does_not():
+    """Render case: Open-Meteo's archive refuses the shared IP, NASA POWER gives the same days."""
+
+    def handler(request):
+        if "open-meteo" in request.url.host:
+            return httpx.Response(429)
+        start = request.url.params["start"]
+        return httpx.Response(200, json={"properties": {"parameter": {
+            "PRECTOTCORR": {start: 4.0}, "T2M_MIN": {start: -999}, "T2M_MAX": {start: 30.0}}}})
+
+    out = await WeatherHistory(transport=httpx.MockTransport(handler)).typical(16.46, 107.58, [date(2026, 12, 8)])
+    assert out[0].years == 3 and out[0].rainy_years == 3
+    assert (out[0].temp_min_c, out[0].temp_max_c) == (None, 30)  # -999 is NASA's "no value"
+
+
 class NoForecast:
     """The specialist's answer for days beyond the forecast window."""
 
