@@ -123,6 +123,8 @@ nhau ít nhất 3 tiếng, ngày mưa tối đa một điểm ngoài trời, kh�
 
 ## Đường đi trong ngày và độ mới của địa điểm
 
+- **Đến lúc đang mở cửa:** khi sắp lại, thứ tự để mọi nơi đang mở lúc đến (giờ trên OpenStreetMap, nếu có) được ưu
+  tiên trước quãng đường (`app/tools/places/opening_hours.py`); nơi vẫn không kịp giờ được ghi trong mục Lưu ý.
 - **Quãng đường ngắn nhất:** sau khi có lịch (LLM, luật, hay "Xếp lại tự động"), các điểm tham quan nằm giữa
   hai bữa ăn được sắp lại theo thứ tự đi ngắn nhất (`app/agents/day_route.py`). Bữa ăn giữ đúng giờ; mỗi điểm
   giữ thời lượng của nó, nên khung giờ của cả đoạn không đổi. Chỉ sắp lại khi bớt được ít nhất 5% quãng đường.

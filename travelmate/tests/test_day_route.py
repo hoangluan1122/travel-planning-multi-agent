@@ -116,3 +116,41 @@ def test_plans_come_back_with_shortened_days():
     response = plan_response(Context(), "demo", zigzag, PlaceResult(places=PLACES), WeatherResult(),
                              BudgetResult.model_construct(total_high_vnd=1))
     assert [a.place_id for a in response.draft.days[0].activities] == ["a", "b", "c", "d"]
+
+
+# --- Opening hours (OpenStreetMap) -------------------------------------------------------------
+
+def test_opening_hours_common_forms():
+    from app.tools.places.opening_hours import open_at, opens_after
+
+    tue, sun = 1, 6
+    assert open_at("24/7", tue, 180) is True
+    assert open_at("Mo-Su 07:00-22:00", tue, 21 * 60) is True and open_at("Mo-Su 07:00-22:00", tue, 23 * 60) is False
+    lunch_break = "Mo-Fr 08:00-12:00,13:30-17:00; Sa,Su off"
+    assert open_at(lunch_break, tue, 12 * 60 + 30) is False and opens_after(lunch_break, tue, 12 * 60 + 30) == 13 * 60 + 30
+    assert open_at(lunch_break, sun, 10 * 60) is False
+    assert open_at("18:00-02:00", 2, 60) is True  # Wednesday 01:00, still Tuesday night's opening
+    assert open_at("Mo-Sa 09:00-17:00", sun, 600) is None  # Sunday not covered: no guess
+    assert open_at("sunrise-sunset", tue, 600) is None and open_at("", tue, 600) is None
+
+
+def test_a_sight_is_not_planned_while_it_is_closed():
+    """The Huế case: the museum closes for lunch until 13:30 but was planned at 12:30. Swapping with the
+    citadel (open all day) makes both open on arrival, even though the path is not shorter."""
+    citadel = place("citadel", 107.50).model_copy(update={"opening_hours_raw": "Mo-Su 07:00-17:30"})
+    museum = place("museum", 107.51).model_copy(update={"opening_hours_raw": "Tu-Su 07:00-11:30,13:30-17:00"})
+    lunch = place("lunch", 107.52, ["restaurant"])
+    places = [citadel, museum, lunch]
+    tuesday = date(2026, 12, 8)
+    planned = Day(date=tuesday, activities=[Activity(place_id="citadel", start_minute=540, end_minute=720),
+                                            Activity(place_id="museum", start_minute=750, end_minute=870),
+                                            Activity(place_id="lunch", start_minute=900, end_minute=960)])
+    out = shorten_routes(Draft(days=[planned]), places).days[0]
+    assert [(a.place_id, a.start_minute) for a in out.activities] == [("museum", 540), ("citadel", 690), ("lunch", 900)]
+
+    from app.agents.day_route import closed_warnings
+
+    assert closed_warnings(Draft(days=[out]), places) == []
+    stuck = Draft(days=[Day(date=tuesday, activities=[Activity(place_id="museum", start_minute=750, end_minute=870)])])
+    assert closed_warnings(stuck, places) == [
+        "museum: lịch đến lúc 12:30 ngày 08/12, nhưng theo giờ trên OpenStreetMap nơi này mở lúc 13:30."]

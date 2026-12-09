@@ -1,4 +1,7 @@
-"""Shorter days: reorder the sights between two meals so a day does not zig-zag across town.
+"""Shorter days that fit opening hours: reorder the sights between two meals.
+
+An order where every sight is open on arrival (OpenStreetMap hours, when known) beats one that is not,
+then the shorter path wins.
 
 Meals keep their place and time (lunch stays at lunchtime). Between them, every order of the
 sights is tried (a stretch has a handful of stops) and the shortest path from the stop before
@@ -13,6 +16,7 @@ Distances are straight-line (no network needed); the day map shows the road rout
 
 from itertools import permutations
 
+from app.tools.places.opening_hours import open_at, opens_after
 from app.tools.places.place_media import FOOD_TYPES, distance_km
 
 MAX_STRETCH = 7  # 7! = 5040 orders: instant; a longer stretch is left as planned
@@ -44,7 +48,14 @@ def retime(stretch, order):
     return out
 
 
+def closed_on_arrival(activities, by_id, weekday):
+    """Activities whose place is known to be closed at their start (unknown hours do not count)."""
+    return [a for a in activities if a.place_id in by_id
+            and open_at(by_id[a.place_id].opening_hours_raw, weekday, a.start_minute) is False]
+
+
 def shorten_day(day, by_id):
+    weekday = day.date.weekday()
     activities = list(day.activities)
     i = 0
     while i < len(activities):
@@ -62,9 +73,13 @@ def shorten_day(day, by_id):
             def length(order):
                 return path_km(ends[0] + [by_id[a.place_id] for a in order] + ends[1])
 
-            best = min(permutations(stretch), key=length)
-            if length(best) < length(stretch) * (1 - MIN_GAIN):
-                activities[i:j] = retime(stretch, best)
+            def cost(order):  # fewest sights reached while closed, then the shortest path
+                return len(closed_on_arrival(order, by_id, weekday)), length(order)
+
+            best = min((retime(stretch, order) for order in permutations(stretch)), key=cost)
+            (closed_best, km_best), (closed_now, km_now) = cost(best), cost(stretch)
+            if closed_best < closed_now or (closed_best == closed_now and km_best < km_now * (1 - MIN_GAIN)):
+                activities[i:j] = best
         i = j
     return day.model_copy(update={"activities": activities})
 
@@ -73,3 +88,17 @@ def shorten_routes(draft, places):
     """The draft with each day's sights in the shortest order between meals; same places and times frame."""
     by_id = {p.id: p for p in places}
     return draft.model_copy(update={"days": [shorten_day(day, by_id) for day in draft.days]})
+
+
+def closed_warnings(draft, places):
+    """One line per stop still planned while the place is closed, for the plan's notes."""
+    by_id = {p.id: p for p in places}
+    out = []
+    for day in draft.days:
+        for a in closed_on_arrival(day.activities, by_id, day.date.weekday()):
+            place = by_id[a.place_id]
+            opens = opens_after(place.opening_hours_raw, day.date.weekday(), a.start_minute)
+            when = f"{a.start_minute // 60:02d}:{a.start_minute % 60:02d} ngày {day.date:%d/%m}"
+            status = f"mở lúc {opens // 60:02d}:{opens % 60:02d}" if opens is not None else "không mở cửa giờ đó"
+            out.append(f"{place.name}: lịch đến lúc {when}, nhưng theo giờ trên OpenStreetMap nơi này {status}.")
+    return out
