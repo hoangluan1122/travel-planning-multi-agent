@@ -194,7 +194,7 @@
   // --- saved trips (account) -------------------------------------------------------------
   // Mở một chuyến đi đã lưu bằng trang lịch trình.
   const openTrip = (trip, day = null) => {
-    const record = {request: trip.request, result: trip.result, trip_id: trip.id, title: trip.title};
+    const record = {request: trip.request, result: trip.result, trip_id: trip.id, title: trip.title, access: trip.access || 'owner'};
     save('tm-plans', [record, ...records().filter(r => r.result.request_id !== trip.result.request_id)].slice(0, 20));
     save('tm-current', trip.result.request_id);
     const id = encodeURIComponent(trip.result.request_id);
@@ -224,14 +224,47 @@
   if (route === 'saved' && user()) {
     const main = render(head(`XIN CHÀO, ${esc(user().name.toUpperCase())}`, 'Chuyến đi của bạn.', 'Mở lại, chỉnh sửa hoặc đổi tên các lịch trình đã lưu.', tm.link('create', 'Tạo chuyến đi', 'button dark') + tm.link('chat', 'Hỏi Trợ lý AI')) + '<div id="tm-trips"><p class="tm-loading-line">Đang tải…</p></div>');
     const box = main.querySelector('#tm-trips');
+    // What each person may do follows the server's rules (app/trust/policies.json); the server checks again.
+    const ROLE = {viewer: 'chỉ xem', editor: 'cùng sửa'};
+    const actions = t => {
+      const id = esc(t.id), title = `data-title="${esc(t.title)}"`, own = t.access === 'owner';
+      return `<a class="button dark" href="?view=trip&id=${encodeURIComponent(t.id)}">Mở</a>`
+        + (t.access !== 'viewer' ? `<a class="button outline" href="?view=edit&id=${encodeURIComponent(t.id)}">Chỉnh sửa</a>${btn('Đổi tên', `data-rename="${id}" ${title}`)}` : '')
+        + (own ? btn('Chia sẻ', `data-share="${id}" aria-expanded="false"`) + btn('Xoá', `data-delete="${id}" ${title}`, 'button outline tm-danger-text')
+          : btn('Rời chuyến đi', `data-leave="${id}" ${title}`, 'button outline tm-danger-text'));
+    };
+    const sharedBy = t => t.access === 'owner' ? '' : `<p><span class="tm-badge pending">${esc(t.owner_name)} chia sẻ · ${ROLE[t.access]}</span></p>`;
     const draw = list => {
-      box.innerHTML = list.length ? `<div class="tm-trip-grid">${list.map(t => `<article class="tm-trip-card"><div class="eyebrow">${esc(dateRange(t.start_date, t.end_date))}</div><h3>${esc(t.title)}</h3><p>${esc(t.destination)} · ${t.days} ngày · cập nhật ${date(t.updated_at)}</p><div class="tm-row"><a class="button dark" href="?view=trip&id=${encodeURIComponent(t.id)}">Mở</a><a class="button outline" href="?view=edit&id=${encodeURIComponent(t.id)}">Chỉnh sửa</a>${btn('Đổi tên', `data-rename="${esc(t.id)}" data-title="${esc(t.title)}"`)}${btn('Xoá', `data-delete="${esc(t.id)}" data-title="${esc(t.title)}"`, 'button outline tm-danger-text')}</div></article>`).join('')}</div>`
+      box.innerHTML = list.length ? `<div class="tm-trip-grid">${list.map(t => `<article class="tm-trip-card"><div class="eyebrow">${esc(dateRange(t.start_date, t.end_date))}</div><h3>${esc(t.title)}</h3><p>${esc(t.destination)} · ${t.days} ngày · cập nhật ${date(t.updated_at)}</p>${sharedBy(t)}<div class="tm-row">${actions(t)}</div>${t.access === 'owner' ? `<div class="tm-share" id="tm-share-${esc(t.id)}" hidden></div>` : ''}</article>`).join('')}</div>`
         : emptyState('<svg class="tm-i" aria-hidden="true"><use href="#i-luggage"></use></svg>', 'Chưa có chuyến đi nào.', 'Tạo chuyến đầu tiên: nhập điểm đến, ngày đi và ngân sách.', tm.link('create', 'Tạo chuyến đi', 'button dark') + tm.link('explore', 'Tìm địa điểm'));
     };
     const load = () => get('/api/v1/me/trips').then(draw).catch(err => { box.innerHTML = `<p class="api-error">${esc(err.message)}</p>`; });
+    // Bảng chia sẻ: danh sách người được mời và ô mời thêm (theo email đã đăng ký).
+    const drawShares = async id => {
+      const panel = box.querySelector(`#tm-share-${CSS.escape(id)}`);
+      const people = await get(`/api/v1/me/trips/${encodeURIComponent(id)}/shares`);
+      panel.innerHTML = (people.length ? `<ul class="tm-share-list">${people.map(p => `<li><span>${esc(p.name)} · ${esc(p.email)} · ${ROLE[p.role]}</span>${btn('Bỏ', `data-unshare="${esc(id)}" data-user="${esc(p.user_id)}"`, 'button outline tm-small')}</li>`).join('')}</ul>` : '<p class="api-meta">Chưa chia sẻ với ai.</p>')
+        + `<form class="tm-share-form" data-trip="${esc(id)}"><label>Email bạn đồng hành<input type="email" name="email" required maxlength="254" autocomplete="off"></label><label>Quyền<select name="role"><option value="viewer">Chỉ xem</option><option value="editor">Cùng sửa</option></select></label><button class="button dark tm-small" type="submit">Mời</button><p class="api-meta" role="status"></p></form>`;
+    };
+    box.onsubmit = async e => {
+      const form = e.target.closest('.tm-share-form');
+      if (!form) return;
+      e.preventDefault();
+      const out = form.querySelector('[role=status]');
+      try { await api(`/api/v1/me/trips/${encodeURIComponent(form.dataset.trip)}/shares`, {email: form.email.value.trim(), role: form.role.value}); notify('Đã chia sẻ chuyến đi.'); await drawShares(form.dataset.trip); }
+      catch (err) { out.textContent = err.message; }
+    };
     box.onclick = async e => {
-      const rename = e.target.dataset.rename, remove = e.target.dataset.delete;
+      const rename = e.target.dataset.rename, remove = e.target.dataset.delete, share = e.target.dataset.share;
+      const leave = e.target.dataset.leave, unshare = e.target.dataset.unshare;
       try {
+        if (share) {
+          const panel = box.querySelector(`#tm-share-${CSS.escape(share)}`), open = panel.hidden;
+          panel.hidden = !open; e.target.setAttribute('aria-expanded', String(open));
+          if (open) await drawShares(share);
+        }
+        if (unshare) { await del(`/api/v1/me/trips/${encodeURIComponent(unshare)}/shares/${encodeURIComponent(e.target.dataset.user)}`); notify('Đã bỏ chia sẻ.'); await drawShares(unshare); }
+        if (leave && await dialog({title: 'Rời chuyến đi này?', text: `Bạn sẽ không xem được “${e.target.dataset.title}” nữa, trừ khi chủ chuyến đi mời lại.`, ok: 'Rời', danger: true})) { await del(`/api/v1/me/trips/${encodeURIComponent(leave)}/shares/${encodeURIComponent(user().id)}`); notify('Đã rời chuyến đi.'); load(); }
         if (rename) { const title = await dialog({title: 'Đổi tên chuyến đi', input: {label: 'Tên mới', value: e.target.dataset.title, max: 120}, ok: 'Lưu'}); if (title) { await patch(`/api/v1/me/trips/${rename}`, {title: title.slice(0, 120)}); notify('Đã đổi tên chuyến đi.'); load(); } }
         if (remove && await dialog({title: 'Xoá chuyến đi này?', text: `“${e.target.dataset.title}” sẽ bị xoá khỏi tài khoản và không khôi phục được.`, ok: 'Xoá', danger: true})) { await del(`/api/v1/me/trips/${remove}`); notify('Đã xoá chuyến đi.'); load(); }
       } catch (err) { notify(err.message); }
@@ -248,7 +281,7 @@
     const drawBox = () => {
       if (!user()) { planBox.innerHTML = `<p class="tm-note"><a href="?view=login&next=${encodeURIComponent(location.search)}">Đăng nhập</a> để lưu chuyến đi vào tài khoản, chỉnh sửa và thêm địa điểm yêu thích.</p>`; return; }
       planBox.innerHTML = record?.trip_id
-        ? `<div class="tm-row"><span class="tm-badge approved">Đã lưu vào tài khoản</span><a class="button outline" href="?view=edit&id=${encodeURIComponent(record.trip_id)}">Chỉnh sửa lịch trình</a>${record.result.edited ? '<span class="api-meta">Lịch đã được bạn chỉnh sửa; chi phí đã tính lại.</span>' : ''}</div>`
+        ? `<div class="tm-row"><span class="tm-badge approved">${record.access && record.access !== 'owner' ? 'Chuyến đi được chia sẻ' : 'Đã lưu vào tài khoản'}</span>${record.access === 'viewer' ? '<span class="api-meta">Bạn chỉ được xem chuyến đi này.</span>' : `<a class="button outline" href="?view=edit&id=${encodeURIComponent(record.trip_id)}">Chỉnh sửa lịch trình</a>`}${record.result.edited ? '<span class="api-meta">Lịch đã được bạn chỉnh sửa; chi phí đã tính lại.</span>' : ''}</div>`
         : `<div class="tm-row">${btn('Lưu vào tài khoản', 'id="tm-save-trip"', 'button dark')}<span class="api-meta" id="tm-save-status"></span></div>`;
       planBox.querySelector('#tm-save-trip')?.addEventListener('click', async () => {
         try { const t = await api('/api/v1/me/trips', {request: record.request, result: record.result}); record.trip_id = t.id; save('tm-plans', records().map(r => r.result.request_id === id ? record : r)); drawBox(); }

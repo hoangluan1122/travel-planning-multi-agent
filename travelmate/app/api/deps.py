@@ -19,6 +19,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.memory.store import VIETNAM
 from app.trust.accounts import session_from
+from app.trust.policy import Subject, authorize
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ class ApiDeps:
         if not limit or self.is_operator(credentials):
             return None
         user = await self.user(request, credentials)
-        if user is None or user["role"] == "admin":
+        if user is None or authorize(Subject.of(user), "ai:unlimited").allowed:
             return None
         used = (await asyncio.to_thread(self.store.usage_today, user["id"])).get(kind, 0)
         if used >= limit:

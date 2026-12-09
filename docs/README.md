@@ -21,6 +21,18 @@ Tài liệu chia làm ba nhóm. Mới đọc lần đầu: xem [sản phẩm](sa
 |---|---|
 | [product-features.md](san-pham/product-features.md) | Mọi màn hình, quy tắc nghiệp vụ (tài khoản, chuyến đi, chi phí, đánh giá), bảo mật, kiểm thử, giới hạn |
 
+## Bảo mật (`bao-mat/`)
+
+| Tài liệu | Nói về |
+|---|---|
+| [phan-quyen.md](bao-mat/phan-quyen.md) | Phân quyền RBAC, ABAC, ReBAC, PBAC: một bộ máy chính sách, chia sẻ chuyến đi, bảng quyền, cách thêm quy tắc |
+
+## Báo cáo tiến độ (`bao-cao/`)
+
+| Tài liệu | Nói về |
+|---|---|
+| [tien-do-5.md](bao-cao/tien-do-5.md) | Lần 5 (14/12/2026): CI/CD, unit test và API test, phân quyền; kèm kịch bản demo |
+
 ## Triển khai: đưa lên Internet (`trien-khai/`)
 
 | Tài liệu | Nói về |
