@@ -60,7 +60,10 @@ def create_app(settings=None, orchestrator=None, provider=None, chat=None, store
     deps = ApiDeps(services.settings, store)
     # Gắn từng nhóm endpoint. Thứ tự có ý nghĩa: /api/v1/places/photo phải đứng trước /api/v1/places/{id}
     # của nhóm tài khoản.
-    app.include_router(create_plans_router(deps, services.provider, services.orchestrator, jobs, services.photos))
+    from app.specialists.routing import OSRMProvider
+
+    roads = OSRMProvider() if services.settings.travelmate_mode == "live" else None  # demo: no network
+    app.include_router(create_plans_router(deps, services.provider, services.orchestrator, jobs, services.photos, roads))
     app.include_router(create_chat_router(deps, services.chat))
     app.include_router(create_accounts_router(store, services.settings))
     app.include_router(create_a2a_router(services.chat, services.settings.travelmate_api_token))

@@ -149,6 +149,10 @@ def checked_weather(result):
 
 # Gom kết quả các agent thành PlanResponse, gộp cảnh báo của mọi bước.
 def plan_response(context, mode, draft, ranked, weather, budget, memory=None, stays=()):
+    from app.agents.day_route import closed_warnings, shorten_routes
+
+    # Every orchestrator: sights between meals open on arrival and in the shortest order.
+    draft = shorten_routes(draft, ranked.places)
     return PlanResponse(
         request_id=context.request_id,
         mode=mode,
@@ -160,7 +164,8 @@ def plan_response(context, mode, draft, ranked, weather, budget, memory=None, st
         warnings=(memory.warnings if memory else [])
         + ranked.warnings
         + weather.warnings
-        + ["Bản nháp: chưa kiểm tra giờ mở cửa hoặc tính khả thi của tuyến di chuyển."]
+        + closed_warnings(draft, ranked.places)
+        + ["Bản nháp: giờ mở cửa chỉ kiểm tra được khi OpenStreetMap có ghi; nên xác nhận lại trước khi đi."]
         # Lodging/food/transport are estimated from the reference table; warn only when they are not.
         + ([] if budget.total_high_vnd is not None else ["Chi phí chưa bao gồm đầy đủ lưu trú, ăn uống và di chuyển."]),
     )

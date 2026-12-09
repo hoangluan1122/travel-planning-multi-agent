@@ -8,7 +8,7 @@ say so.
 
 # Nguồn địa điểm miễn phí đang chạy trên Render (không cần khoá API). Một lần tìm cho một chuyến đi:
 # 1. locate(): đổi tên điểm đến thành toạ độ (có thử bỏ chữ thừa và sửa lỗi gõ).
-# 2. Photon: điểm tham quan và quán ăn quanh trung tâm; Photon lỗi thì lấy điểm tham quan từ Wikipedia.
+# 2. Photon: điểm tham quan và quán ăn quanh trung tâm; Photon lỗi thì tìm trên Nominatim (OpenStreetMap trực tiếp).
 # 3. Overpass: di tích, lăng tẩm ở xa trung tâm hơn (chạy song song với bước 2).
 # 4. Nơi ở gần đó, rồi ảnh cho tất cả, rồi giá vé từ bảng có nguồn.
 
@@ -27,7 +27,6 @@ from app.tools.places.destination_names import cleaned, closest
 from app.tools.places.geo_places import GeoPlaceService, LocalityChoiceRequired
 from app.tools.places.place_media import WikipediaImages, plain
 from app.tools.places.vietnam_regions import load_catalog
-from app.tools.places.wiki_places import WikipediaPlaces
 from app.tools.prices.ticket_prices import apply_tickets
 from app.tools.weather_history import WeatherHistory
 from app.tools.weather_met import MetNorway
@@ -39,10 +38,7 @@ SOURCE_NOTE = (
     "Địa điểm từ OpenStreetMap qua Photon (dữ liệu cộng đồng, ODbL); có thể thiếu hoặc cũ, "
     "chưa xác minh giờ mở cửa, giá hay tình trạng hoạt động."
 )
-WIKI_NOTE = (
-    "Bản đồ OpenStreetMap (Photon) đang quá tải nên điểm tham quan được lấy từ Wikipedia tiếng Việt; "
-    "lần này có thể thiếu gợi ý quán ăn và nơi ở. Thử lại sau ít phút để có danh sách đầy đủ."
-)
+KIND_LABELS = {"attraction": "tham quan", "restaurant": "ăn uống", "hotel": "lưu trú"}
 # Kết quả xác định điểm đến được nhớ 10 phút (tìm địa điểm và thời tiết dùng chung).
 LOCALITY_TTL_S = 600
 
@@ -170,7 +166,7 @@ class OpenDataProvider:
 
     def __init__(
         self, geo=None, weather=None, radius_m=5000, attractions=12, meals=5, cafes=2, max_parks=2,
-        heritage_radius_m=15000, heritage=8, stays=5, images=None, wiki=None, history=None, backup_weather=None,
+        heritage_radius_m=15000, heritage=8, stays=5, images=None, history=None, backup_weather=None,
         contact="",
     ):
         self.geo = geo or GeoPlaceService()
@@ -180,7 +176,6 @@ class OpenDataProvider:
         self.stay_limit = stays
         self.images = images if images is not None else WikipediaImages()
         # Sights when Photon is down (it often is: a free public server); False turns it off.
-        self.wiki = wiki if wiki is not None else WikipediaPlaces()
         # Past years' weather for trip days beyond the 16-day forecast; False turns it off.
         self.history = history if history is not None else WeatherHistory()
         # Forecast from MET Norway when Open-Meteo fails (it limits shared cloud IPs); False turns it off.
@@ -306,17 +301,15 @@ class OpenDataProvider:
 
     # Phần thân của việc tìm, theo các bước ở đầu file.
     async def _search(self, trip, location, warnings, landmarks):
-        places, failures, from_wiki = [], 0, False
+        # Live OpenStreetMap only (Photon, else Nominatim): no Wikipedia list of sights, which brought back
+        # places that had closed or changed. A source that fails is reported, not papered over.
+        places, failures = [], 0
         for category, pick in self.pickers.items():
             try:
                 found, _, _ = await self.geo.discover(location, category, self.radius_m)
             except (AgentError, TimeoutError):
-                found = await self.wiki.nearby(location, self.heritage_radius_m) if (
-                    category == "attraction" and self.wiki) else []
-                if not found:
-                    failures += 1
-                    continue
-                from_wiki = True
+                failures += 1
+                continue
             places.extend(pick(found))
         # Nearby stays (Photon) are fetched while heritage sites load; then photos for both.
         stays_task = asyncio.create_task(self.stays(location))
@@ -330,16 +323,13 @@ class OpenDataProvider:
         places = apply_tickets(places, trip.destination)
         if failures == len(self.pickers):
             raise UserError("Nguồn địa điểm không phản hồi. Vui lòng thử lại sau ít phút.")
-        if from_wiki:
-            warnings.append(WIKI_NOTE)
-        elif failures:
+        if failures:
             warnings.append("Một nhóm địa điểm không tải được; danh sách có thể thiếu.")
         if not places:
             warnings.append(f"Không thấy địa điểm trong bán kính {self.radius_m // 1000} km quanh trung tâm.")
-        from_osm = any(p.source != "wikipedia" for p in places + stays) or not places
-        result = PlaceResult(places=places, warnings=warnings + ([SOURCE_NOTE] if from_osm else []), stays=stays)
+        result = PlaceResult(places=places, warnings=warnings + [SOURCE_NOTE], stays=stays)
         landmarks_ok = landmarks is None or (landmarks.done() and landmarks.result() is not None)
-        return result, bool(places) and not failures and not from_wiki and landmarks_ok
+        return result, bool(places) and not failures and landmarks_ok
 
     # Nơi ở gần đó: chỉ tên và vị trí, không có giá phòng.
     async def stays(self, location):
@@ -385,7 +375,9 @@ class OpenDataProvider:
 
     # Tìm theo từ khoá (trang Khám phá, chat, Planning Agent). Photon tìm mờ nên kết quả được lọc lại theo
     # tên, có xét dấu tiếng Việt.
-    async def search_places(self, query):
+    async def search_places(self, query, other_kinds=True):
+        """other_kinds: a keyword that finds nothing of the chosen kind is tried on the other kinds, since the
+        words say what the traveller wants ("cà phê" picked under sights is a café)."""
         location, warnings = await self.locate(query.destination)
         found, _, _ = await self.geo.discover(location, query.category, query.radius_m, query.keyword)
         keyword = query.keyword.strip()
@@ -430,6 +422,18 @@ class OpenDataProvider:
             found = keyword_filter(found, query.keyword)
             found.sort(key=lambda p: not keyword_matches(p, query.keyword))
         found = unique_plausible(found)[: query.limit]
+        if keyword and not found and other_kinds:
+            for kind in ("restaurant", "attraction", "hotel"):
+                if kind == query.category:
+                    continue
+                try:
+                    other = await self.search_places(query.model_copy(update={"category": kind}), other_kinds=False)
+                except (AgentError, TimeoutError):
+                    continue
+                if other.places:
+                    note = (f"Không có địa điểm loại “{KIND_LABELS[query.category]}” khớp “{keyword}”; "
+                            f"đây là kết quả loại “{KIND_LABELS[kind]}”.")
+                    return other.model_copy(update={"warnings": [note] + other.warnings})
         # Places found for a stated wish ("mì Quảng") are often the ones a plan leads with: give them photos too.
         found = await self.images.enrich(found) if self.images else found
         return PlaceResult(places=found, warnings=warnings + [SOURCE_NOTE])

@@ -358,21 +358,17 @@ class OSRMProvider:
         except (KeyError, TypeError, ValueError):
             raise AgentError("Road-time matrix unavailable or invalid") from None
 
-    async def route(self, points):
+    async def route(self, points, radius_m=200):
+        """radius_m: how far a point may be from a road; None snaps to the nearest road (a big site's centre
+        is often well inside it, e.g. the Huế citadel)."""
         try:
-            data, fetched = await self._get(
-                "route",
-                points,
-                {
-                    "alternatives": "false",
-                    "steps": "false",
-                    "geometries": "geojson",
-                    "overview": "full",
-                    "radiuses": ";".join("200" for _ in points),
-                    "continue_straight": "false",
-                },
-            )
-            self._snaps(data["waypoints"], points)
+            params = {"alternatives": "false", "steps": "false", "geometries": "geojson", "overview": "full",
+                      "continue_straight": "false"}
+            if radius_m is not None:
+                params["radiuses"] = ";".join(str(radius_m) for _ in points)
+            data, fetched = await self._get("route", points, params)
+            if radius_m is not None:  # snapped points are checked against the radius they were asked for
+                self._snaps(data["waypoints"], points)
             route = data["routes"][0]
             legs = route["legs"]
             if len(legs) != len(points) - 1:
