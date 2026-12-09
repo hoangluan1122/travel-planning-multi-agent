@@ -5,6 +5,7 @@ GET  /api/v1/places/photo       Google photo redirect (only names this server ha
 POST /api/v1/plans/jobs         start a plan in the background (what the web page uses)
 GET  /api/v1/plans/jobs/{id}    its stage, then its result
 POST /api/v1/plans/preview      a plan in one request (kept for scripts and the live check)
+POST /api/v1/route              the road route through a day's stops, for the day map
 """
 
 # Endpoint địa điểm và lịch trình. Trang web dùng /plans/jobs (chạy nền, xem tiến độ); /plans/preview trả
@@ -15,6 +16,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 
 from app.api.deps import ApiDeps, Credentials, log_plan_failure
 from app.core.base import AgentError
@@ -23,8 +25,17 @@ from app.core.models import PlaceResult, PlaceSearchRequest, PlanResponse, TripR
 logger = logging.getLogger(__name__)
 
 
+class RouteStop(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+
+class RouteRequest(BaseModel):
+    stops: list[RouteStop] = Field(min_length=2, max_length=10)
+
+
 # Tạo nhóm endpoint. Các hàm bên trong dùng biến của hàm ngoài (provider, orchestrator, jobs...).
-def create_plans_router(deps: ApiDeps, provider, orchestrator, jobs, photos=None):
+def create_plans_router(deps: ApiDeps, provider, orchestrator, jobs, photos=None, roads=None):
     router = APIRouter()
     # Gắn vào endpoint nào thì endpoint đó cần token hoặc đăng nhập.
     authorized = [Depends(deps.authorize)]
@@ -44,6 +55,28 @@ def create_plans_router(deps: ApiDeps, provider, orchestrator, jobs, photos=None
         if uri is None:
             raise HTTPException(404, "Unknown photo")
         return RedirectResponse(uri, status_code=302, headers={"Cache-Control": "private, max-age=3000"})
+
+    # Đường đi của một ngày để vẽ bản đồ: đường bộ thật (OSRM); không có thì nối thẳng và ghi rõ là ước tính.
+    @router.post("/api/v1/route", dependencies=authorized)
+    async def day_route(data: RouteRequest):
+        from app.specialists.routing import RoutePoint
+        from app.tools.places.place_media import distance_km
+
+        if roads is not None:
+            try:
+                points = [RoutePoint(id=str(i), latitude=s.latitude, longitude=s.longitude) for i, s in enumerate(data.stops)]
+                path = await roads.route(points, radius_m=None)
+                return {"source": "road", "distance_m": path.distance_m, "duration_s": path.duration_seconds,
+                        "legs": [{"distance_m": d, "duration_s": s}
+                                 for d, s in zip(path.leg_distances_m, path.leg_durations_seconds)],
+                        "line": [[lat, lon] for lon, lat in path.geometry.coordinates]}
+            except (AgentError, TimeoutError):
+                pass  # the map still shows the order, with straight lines
+        stops = data.stops
+        legs = [distance_km(a.latitude, a.longitude, b.latitude, b.longitude) * 1000 for a, b in zip(stops, stops[1:])]
+        return {"source": "straight", "distance_m": sum(legs), "duration_s": None,
+                "legs": [{"distance_m": m, "duration_s": None} for m in legs],
+                "line": [[s.latitude, s.longitude] for s in stops]}
 
     # Tìm địa điểm theo từ khoá (ví dụ 'mì Quảng'); lỗi được đổi thành mã HTTP rõ ràng: 504 quá giờ, 502
     # nguồn lỗi.

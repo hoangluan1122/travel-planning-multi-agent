@@ -3,7 +3,7 @@
 import asyncio
 
 import pytest
-from test_open_data_provider import FakeGeo, FakeWiki, HangingGeo, place, trip, wiki_place
+from test_open_data_provider import FakeGeo, place, trip
 
 from app.core.models import PlaceResult
 from app.main import CachingProvider
@@ -67,6 +67,3 @@ async def test_open_data_says_when_a_result_is_complete():
     assert ok
     _, overpass_down = await OpenDataProvider(images=False, geo=FakeGeo(broken={"overpass"})).search_cacheable(trip())
     assert not overpass_down
-    wiki = FakeWiki([wiki_place(1, "Lăng Tự Đức")])
-    _, from_wiki = await OpenDataProvider(images=False, geo=HangingGeo(), wiki=wiki).search_cacheable(trip())
-    assert not from_wiki

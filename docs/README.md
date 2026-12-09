@@ -6,6 +6,8 @@ Tài liệu chia làm ba nhóm. Mới đọc lần đầu: xem [sản phẩm](sa
 
 | Tài liệu | Nói về |
 |---|---|
+| [architecture.md](kien-truc/architecture.md) | **Đọc đầu tiên:** toàn bộ hệ thống, 8 thành phần của agent, vì sao chọn kiến trúc này, khi một phần lỗi thì sao |
+| [knowledge.md](kien-truc/knowledge.md) | **Knowledge:** 5 nguồn kiến thức, ai dùng, tìm và kiểm tra ra sao, giới hạn |
 | [multi-agent.md](kien-truc/multi-agent.md) | Trợ lý AI: lễ tân chuyển câu hỏi cho đúng chuyên gia (hand-off), Bài 08 |
 | [planning-pattern.md](kien-truc/planning-pattern.md) | Lập lịch trình: AI chia việc, giao cho agent, tự lập lại kế hoạch, Bài 07 |
 | [agentic-rag.md](kien-truc/agentic-rag.md) | Hướng dẫn viên trả lời có nguồn (Wikipedia, Wikivoyage, bảng giá vé), Bài 05 |

@@ -121,6 +121,22 @@ Lịch vẫn được tạo. Bộ xếp lịch theo luật (`app/agents/rule_sch
 khớp mong muốn, rồi đến các điểm nổi tiếng (mỗi khu một điểm), có bữa trưa trong 10:30–14:30, các bữa cách
 nhau ít nhất 3 tiếng, ngày mưa tối đa một điểm ngoài trời, không lặp địa điểm. Lịch có cảnh báo ghi rõ là xếp bằng luật, và phần tự kiểm tra ghi `scheduled_by: rules`.
 
+## Đường đi trong ngày và độ mới của địa điểm
+
+- **Quãng đường ngắn nhất:** sau khi có lịch (LLM, luật, hay "Xếp lại tự động"), các điểm tham quan nằm giữa
+  hai bữa ăn được sắp lại theo thứ tự đi ngắn nhất (`app/agents/day_route.py`). Bữa ăn giữ đúng giờ; mỗi điểm
+  giữ thời lượng của nó, nên khung giờ của cả đoạn không đổi. Chỉ sắp lại khi bớt được ít nhất 5% quãng đường.
+- **Bản đồ của từng ngày** (`?view=day`): các điểm đánh số theo thứ tự (quán ăn màu riêng), đường đi bằng đường
+  bộ thật (OSRM qua `POST /api/v1/route`), tổng quãng đường và thời gian đi xe, và giữa hai điểm trong lịch ghi
+  quãng đường, thời gian của chặng đó. Không lấy được đường bộ thì nối thẳng và ghi rõ "đường chim bay".
+- **Địa điểm mới nhất:** chỉ lấy từ OpenStreetMap đang chạy: Photon, và khi Photon quá tải thì Nominatim (dữ liệu
+  cập nhật từng phút). Bỏ nơi OpenStreetMap ghi đã đóng cửa (`disused:`, `was:`, `opening_hours=closed`,
+  `end_date` đã qua). Không còn lấy danh sách từ Wikipedia; khi mọi nguồn lỗi, trang báo nguồn bận.
+- **Đang mở cửa:** thẻ địa điểm ghi "Đang mở cửa · đóng lúc 22:00" hoặc "Đã đóng cửa · mở lúc 07:00", tính lúc
+  xem trang theo giờ Việt Nam từ giờ mở cửa trên OpenStreetMap (`open-hours.js`); dạng giờ không hiểu thì không đoán.
+- **Đúng ý:** từ khoá không khớp loại đã chọn ("cà phê" ở mục Tham quan) thì tìm ở loại khác và ghi rõ.
+- **Trang Khám phá** chỉ hiện lại kết quả cũ nếu chưa quá 10 phút; lâu hơn thì tìm lại.
+
 ## Tìm theo từ khoá
 
 Tìm có phân biệt dấu tiếng Việt: “lăng” không còn ra “Làng…”, “chay” không ra “cháy”, “phở” không ra

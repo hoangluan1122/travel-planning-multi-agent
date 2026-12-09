@@ -179,7 +179,7 @@ class WikipediaImages:
     async def wikipedia(self, client, place, lang=None):
         data = await self.get(client, f"https://{lang or self.lang}.wikipedia.org/w/api.php", {
             "action": "query", "generator": "search", "gsrsearch": place.name, "gsrlimit": "1",
-            "gsrnamespace": "0", "prop": "pageimages|info", "piprop": "thumbnail", "pithumbsize": "800",
+            "gsrnamespace": "0", "prop": "pageimages|info|coordinates", "piprop": "thumbnail", "pithumbsize": "800",
             "inprop": "url",
         })
         pages = data.get("query", {}).get("pages", [])
@@ -188,6 +188,11 @@ class WikipediaImages:
         page = pages[0]
         thumb = (page.get("thumbnail") or {}).get("source", "")
         if not (is_wikimedia_image(thumb) and titles_match(place.name, page.get("title", ""))):
+            return None
+        # Same name, another place: "Hoàng Thành" in Huế found the Hanoi citadel. An article that has a
+        # position must be near the place.
+        where = (page.get("coordinates") or [{}])[0]
+        if "lat" in where and distance_km(place.latitude, place.longitude, where["lat"], where["lon"]) > 3:
             return None
         return PlacePhoto(
             url=thumb,

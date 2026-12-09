@@ -22,6 +22,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.agents.budget import BudgetAgent
+from app.agents.day_route import shorten_routes
 from app.agents.rule_scheduler import rule_draft
 from app.agents.self_check import review_draft
 from app.core.models import (
@@ -419,8 +420,8 @@ def create_accounts_router(store, settings, mailer=None):
             raise HTTPException(400, "Chỉ thêm được địa điểm trong danh sách yêu thích.")
         if data.auto_arrange:
             trip_model = trip_for(request)
-            draft = rule_draft(trip_model, PlaceResult(places=[Place.model_validate(p) for p in result["places"]]),
-                               weather)
+            places = [Place.model_validate(p) for p in result["places"]]
+            draft = shorten_routes(rule_draft(trip_model, PlaceResult(places=places), weather), places)
             scheduled_by = "rules"
         try:
             budget_input, kept = edited_result(request, result, draft, [favorites[p] for p in data.added_place_ids])

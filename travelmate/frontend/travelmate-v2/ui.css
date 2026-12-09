@@ -466,3 +466,18 @@ body:has(.tm-chat) .tm-footer{display:none}
   .tm-about-grid,.tm-plans,.tm-contact-grid{grid-template-columns:1fr}
 }
 .tm-usage a{color:#1f4fd1}
+
+/* Day map (integration.js dayMap). Bản đồ đường đi của một ngày. */
+.tm-day-map-wrap{margin:0 0 24px}
+.tm-day-map{height:360px;border-radius:22px;overflow:hidden;border:1px solid var(--tm-line);background:#e8eef0}
+#tm-route-summary{margin:10px 4px 0}
+.tm-pin{display:grid;place-items:center;border-radius:50%;background:#0E7C7B;color:#fff;font:700 13px/1 inherit;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.tm-pin-meal{background:#C2502F}
+.tm-leg{list-style:none;margin:-4px 0 12px 92px;padding:2px 0 2px 14px;border-left:2px dashed var(--tm-line);color:var(--tm-muted);font-size:13px}
+@media (max-width:720px){.tm-day-map{height:280px}.tm-leg{margin-left:18px}}
+
+/* Open now / closed, from OpenStreetMap hours (open-hours.js). Đang mở cửa / đã đóng cửa. */
+.tm-open{display:inline-flex;align-items:center;gap:6px;margin:4px 0;font-size:13px;font-weight:600}
+.tm-open::before{content:'';width:8px;height:8px;border-radius:50%;background:currentColor}
+.tm-open.is-open{color:#1D6337}
+.tm-open.is-closed{color:#A12A2A}

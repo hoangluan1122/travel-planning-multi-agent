@@ -152,7 +152,7 @@ async def test_one_failed_category_is_partial_all_failed_is_error():
     partial = await OpenDataProvider(images=False, geo=FakeGeo(broken={"restaurant"})).search(trip())
     assert partial.places and any("không tải được" in w for w in partial.warnings)
     with pytest.raises(AgentError, match="không phản hồi"):
-        await OpenDataProvider(images=False, wiki=False, geo=FakeGeo(broken={"restaurant", "attraction"})).search(trip())
+        await OpenDataProvider(images=False, geo=FakeGeo(broken={"restaurant", "attraction"})).search(trip())
 
 
 @pytest.mark.asyncio
@@ -476,19 +476,6 @@ async def test_default_search_adds_heritage_landmarks_before_photon_heritage():
     assert broken.places  # Overpass down: Photon lists still returned
 
 
-class FakeWiki:
-    def __init__(self, places=()):
-        self.places, self.calls = list(places), 0
-
-    async def nearby(self, location, radius_m):
-        self.calls += 1
-        return self.places
-
-
-def wiki_place(pageid, name):
-    return place(f"wikipedia:vi/{pageid}", ["tomb"], name).model_copy(update={"source": "wikipedia"})
-
-
 class HangingGeo(FakeGeo):
     async def discover(self, location, category, radius_m, keyword=""):
         self.discovered.append((category, radius_m, keyword))
@@ -496,22 +483,10 @@ class HangingGeo(FakeGeo):
 
 
 @pytest.mark.asyncio
-async def test_photon_timeout_falls_back_to_wikipedia_sights_and_says_so():
-    wiki = FakeWiki([wiki_place(1, "Lăng Tự Đức"), wiki_place(2, "Chùa Thiên Mụ")])
-    result = await OpenDataProvider(images=False, geo=HangingGeo(), wiki=wiki).search(trip())
-    assert {p.name for p in result.places} == {"Lăng Tự Đức", "Chùa Thiên Mụ"}
-    assert result.stays == []
-    assert any("Wikipedia" in w for w in result.warnings)
-    assert not any(w.startswith("Địa điểm từ OpenStreetMap") for w in result.warnings)
-
-
-@pytest.mark.asyncio
-async def test_wikipedia_is_only_asked_when_photon_fails_and_an_empty_answer_still_fails():
-    wiki = FakeWiki([place("wikipedia:vi/1", ["tomb"], "Lăng Tự Đức")])
-    await OpenDataProvider(images=False, geo=FakeGeo(), wiki=wiki).search(trip())
-    assert wiki.calls == 0
+async def test_map_sources_down_is_an_error_not_an_old_list():
+    """No Wikipedia list of sights stands in for the map: it brought back places that had closed or changed."""
     with pytest.raises(AgentError, match="không phản hồi"):
-        await OpenDataProvider(images=False, geo=HangingGeo(), wiki=FakeWiki()).search(trip())
+        await OpenDataProvider(images=False, geo=HangingGeo()).search(trip())
 
 
 @pytest.mark.asyncio
@@ -579,3 +554,21 @@ async def test_a_place_outside_vietnam_says_what_to_change():
 async def test_map_outage_is_a_readable_retry_message():
     with pytest.raises(UserError, match="Máy chủ bản đồ đang bận"):
         await OpenDataProvider(images=False, geo=PickyGeo(down=True)).search(trip_to("Đà Lạt"))
+
+
+@pytest.mark.asyncio
+async def test_a_keyword_that_names_another_kind_is_found_there_and_said_so():
+    """'cà phê' picked under sights: nothing is a sight, the cafés are shown with a note saying so."""
+    from app.core.models import PlaceSearchRequest
+
+    class CafeGeo(FakeGeo):
+        async def discover(self, location, category, radius_m, keyword=""):
+            self.discovered.append((category, radius_m, keyword))
+            if category == "restaurant":
+                return [place("cafe-1", ["cafe"], "Cà Phê Xóm Ruộng"), place("food-1", ["restaurant"], "Bún bò")], {}, 0
+            return [], {}, 0
+
+    result = await OpenDataProvider(images=False, geo=CafeGeo()).search_places(
+        PlaceSearchRequest(destination="Hội An", category="attraction", keyword="cà phê"))
+    assert [p.name for p in result.places] == ["Cà Phê Xóm Ruộng"]
+    assert result.warnings[0].startswith("Không có địa điểm loại “tham quan” khớp “cà phê”")

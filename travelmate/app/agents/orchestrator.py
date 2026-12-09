@@ -149,6 +149,9 @@ def checked_weather(result):
 
 # Gom kết quả các agent thành PlanResponse, gộp cảnh báo của mọi bước.
 def plan_response(context, mode, draft, ranked, weather, budget, memory=None, stays=()):
+    from app.agents.day_route import shorten_routes
+
+    draft = shorten_routes(draft, ranked.places)  # every orchestrator: sights between meals in the shortest order
     return PlanResponse(
         request_id=context.request_id,
         mode=mode,
