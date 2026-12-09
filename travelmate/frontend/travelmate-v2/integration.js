@@ -179,7 +179,9 @@
     if (!box) return;
     if (!points.length) { box.closest('section').remove(); return; }
     // Distance and time between two stops, shown in the timeline between them.
-    const legNote = (leg, road) => `${road ? '' : '~'}${km(leg.distance_m)}${leg.duration_s ? ` · ${mins(leg.duration_s)} đi xe` : ' đường chim bay'}`;
+    // Two stops at the same spot (a café inside a sight) are "next door", not a 0 m drive.
+    const legNote = (leg, road) => leg.distance_m < 50 ? 'Ngay cạnh, đi bộ'
+      : `${road ? '' : '~'}${km(leg.distance_m)}${road ? ` · ${mins(leg.duration_s)} đi xe` : ' đường chim bay'}`;
     let route = null;
     if (points.length > 1) {
       try { route = await api('/api/v1/route', {stops: points.map(p => ({latitude: p.latitude, longitude: p.longitude}))}); } catch { route = null; }
