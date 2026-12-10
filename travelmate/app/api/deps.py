@@ -19,7 +19,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.memory.store import VIETNAM
 from app.trust.accounts import session_from
-from app.trust.policy import Subject, authorize
+from app.trust.policy import OPERATOR, Subject, authorize, require
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +108,11 @@ class ApiDeps:
         Raises 429 when today's uses are spent. Uses are counted after success (charge()).
         """
         limit = self.daily_limit(kind)
-        if not limit or self.is_operator(credentials):
+        if not limit:
+            return None
+        if self.is_operator(credentials):
+            # The operator has no account to charge; policies.json still decides (rule operator-ai).
+            require(OPERATOR, "ai:unlimited")
             return None
         user = await self.user(request, credentials)
         if user is None or authorize(Subject.of(user), "ai:unlimited").allowed:

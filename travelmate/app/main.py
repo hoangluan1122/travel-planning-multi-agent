@@ -28,6 +28,7 @@ from app.services import build_services
 from app.settings import Settings
 from app.tools.places.provider_wrappers import CachingProvider, HidingProvider
 from app.trust.accounts import create_accounts_router
+from app.trust.policy import load_policies
 
 # Older code and tests import these from app.main.
 # Giữ các tên cũ để code và test cũ vẫn viết được `from app.main import ...`.
@@ -39,6 +40,8 @@ __all__ = ["CachingProvider", "HidingProvider", "Settings", "build_services", "c
 def create_app(settings=None, orchestrator=None, provider=None, chat=None, store=None):
     """The FastAPI app. Tests pass their own orchestrator, provider, chat or store."""
     settings = settings or Settings()
+    # Đọc và kiểm tra policies.json ngay khi dựng ứng dụng: file sai thì dừng ở đây, không đợi yêu cầu đầu tiên.
+    load_policies()
     configure_telemetry(settings.travelmate_telemetry, "travelmate-api")
     # Cơ sở dữ liệu sản phẩm: PostgreSQL nếu có TRAVELMATE_DATABASE_URL, không thì một file SQLite.
     if store is None:

@@ -239,3 +239,37 @@ def test_without_the_model_the_place_after_weather_and_a_plan_with_a_budget_are_
     assert plan.hand_off.agent == "trip_planner" and plan.hand_off.slots.budget_vnd == 5_000_000
     cost = rule_decision(ChatSession(), "lịch trình này chi phí bao nhiêu")
     assert cost.hand_off.agent == "budget_advisor"
+
+
+@pytest.mark.parametrize("question", [
+    "Thời tiết Đà Lạt ngày 20/12 thế nào?",
+    "thời tiết đà lạt ngày 20/12 thế nào",
+    "Đà Lạt ngày 20/12 thời tiết thế nào?",
+    "Cho mình hỏi thời tiết ở Đà Lạt ngày 20/12",
+])
+async def test_demo_weather_question_with_a_place_never_asks_where(question):
+    # Old bug: the demo chat answered "Bạn muốn xem thời tiết ở đâu?" although the question named the place.
+    _, reply = await ChatService(Orchestrator(), Provider()).handle(None, question)
+    assert reply.agent == "weather_advisor" and "ở đâu" not in reply.text
+    from app.agents.concierge import extract_slots
+
+    assert extract_slots(question).destination == "Đà Lạt"
+
+
+@pytest.mark.parametrize(("question", "agent"), [
+    # Old bug: the word "ngân sách" sent a request for a plan to the budget advisor.
+    ("Ngân sách 5 triệu, đi Đà Lạt 3 ngày cho 2 người", "trip_planner"),
+    ("Lịch trình Đà Lạt 3 ngày ngân sách 5 triệu", "trip_planner"),
+    ("Với ngân sách 5 triệu, lên kế hoạch đi Đà Lạt 3 ngày tiết kiệm", "trip_planner"),
+    ("Lên lịch 3 ngày ở Đà Lạt cho 2 người, ngân sách 5 triệu", "trip_planner"),
+    # Questions about money still go to the budget advisor.
+    ("Ngân sách 5 triệu có đủ không?", "budget_advisor"),
+    ("Đi Đà Lạt 3 ngày ngân sách 5 triệu có đủ không?", "budget_advisor"),
+    ("lịch trình này chi phí bao nhiêu", "budget_advisor"),
+    # And other specialists keep their questions.
+    ("Đi Đà Lạt 3 ngày thời tiết thế nào?", "weather_advisor"),
+])
+def test_demo_router_reads_a_budget_as_a_plan_detail(question, agent):
+    from app.agents.concierge import ChatSession, rule_decision
+
+    assert rule_decision(ChatSession(), question).hand_off.agent == agent

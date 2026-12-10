@@ -156,4 +156,9 @@ Script đổi địa chỉ Caddy và `TRAVELMATE_PUBLIC_URL`, Caddy tự xin ch�
 - **Trang không mở được, `…/health` lỗi**: xem log app. Nếu app báo thiếu khoá thì kiểm tra `.env`.
 - **Caddy báo không xin được chứng chỉ**: kiểm tra security group có mở cổng 80 và 443 cho `0.0.0.0/0`.
 - **Máy chậm hoặc treo**: `free -h` xem bộ nhớ; tắt bật lại máy từ Console.
+- **Trang Điều khoản/Liên hệ không có tên và email người vận hành** (Render thì có): trên Render hai biến
+  `TRAVELMATE_OPERATOR_NAME`, `TRAVELMATE_CONTACT_EMAIL` được nhập tay trong dashboard (`sync: false`, không nằm
+  trong repo), còn `setup.sh` tạo `.env` với hai dòng này để trống. Sửa: `sudo nano /opt/travelmate/.env`, điền
+  hai dòng giống Render, rồi `sudo /opt/travelmate/update.sh`. Kiểm tra: `curl -s https://<địa chỉ>/api/v1/site`
+  phải thấy `operator_name` và `contact_email` khác rỗng. Từ nay `setup.sh` cũng in lưu ý khi hai dòng này trống.
 - **Trang AWS hỏng hẳn**: trang Render vẫn chạy; đổi lại `TRAVELMATE_URL` của repo sang Render để tiếp tục được canh.

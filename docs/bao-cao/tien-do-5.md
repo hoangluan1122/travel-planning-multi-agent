@@ -31,7 +31,7 @@ merge, *Image* chạy, rồi trang AWS và Render cập nhật cùng commit.
 
 | | Số lượng | Ví dụ |
 |---|---|---|
-| Tổng | **877 test đạt**, 25 bỏ qua có lý do (bản PostgreSQL khi chạy ở máy không có Postgres, test cần Node) | `cd travelmate && uv run pytest -q` |
+| Tổng | **911 test đạt, 0 lỗi**, 29 bỏ qua có lý do (bản PostgreSQL khi máy không có Postgres; test cần trình duyệt Chromium), trong 59 file test; `ruff` sạch. Số đo ngày 10/12/2026 trên máy dev; CI chạy thêm phần PostgreSQL | `cd travelmate && uv run pytest -q` |
 | Unit test | phần lớn | xếp lịch, tối ưu quãng đường (`test_day_route.py`), giờ mở cửa, chi phí, tự kiểm tra lịch, đọc nguồn địa điểm và thời tiết với máy chủ giả (`httpx.MockTransport`) |
 | API test | 27 file gọi API qua `fastapi.testclient.TestClient` | tài khoản (`test_accounts.py`), lập lịch chạy nền (`test_plan_jobs.py`), chat, phân quyền (`test_authorization.py`) |
 | Chạy trên 2 cơ sở dữ liệu | mọi test tài khoản và phân quyền | fixture `env` chạy cả SQLite và PostgreSQL |
@@ -44,8 +44,10 @@ Test không gọi Internet và không tốn lượt Gemini: nguồn ngoài đư�
 Chi tiết: [`docs/bao-mat/phan-quyen.md`](../bao-mat/phan-quyen.md). Tóm tắt:
 
 - **PBAC**: quy tắc nằm trong `app/trust/policies.json`, một hàm `authorize()` quyết định; deny thắng allow,
-  mặc định từ chối, file sai thì ứng dụng không khởi động.
-- **RBAC**: `user` / `admin` / `operator` → trang quản trị, lượt AI không giới hạn, xem địa điểm đã ẩn.
+  mặc định từ chối, file sai thì `create_app()` dừng ngay (đã kiểm chứng bằng test). Chat đã lưu, yêu thích,
+  đánh giá chưa chuyển vào bộ máy: vẫn chỉ chủ sở hữu, kiểm tra bằng điều kiện trong SQL.
+- **RBAC**: `user` / `admin` / `operator` → trang quản trị, lượt AI không giới hạn (cả token vận hành cũng
+  hỏi `authorize()`), xem địa điểm đã ẩn.
 - **ABAC**: tài khoản bị khoá, chuyến đi đã kết thúc, giới hạn 10 người được chia sẻ.
 - **ReBAC**: chia sẻ chuyến đi cho bạn đồng hành với quan hệ *chủ / cùng sửa / chỉ xem*.
 
@@ -54,4 +56,4 @@ Chi tiết: [`docs/bao-mat/phan-quyen.md`](../bao-mat/phan-quyen.md). Tóm tắt
 2. Tài khoản Bình thấy chuyến đi có nhãn "An chia sẻ · chỉ xem", chỉ có nút **Mở** và **Rời chuyến đi**.
 3. Bình gọi thẳng API sửa chuyến đi → **403**; tài khoản thứ ba gọi → **404**.
 4. An đổi quyền của Bình thành *Cùng sửa* → Bình đổi tên được.
-5. Chạy `uv run pytest tests/test_authorization.py -v`: 15 test, mỗi test ghi rõ mô hình nó kiểm.
+5. Chạy `uv run pytest tests/test_authorization.py -v`: 17 test đạt trên máy (3 bản PostgreSQL bỏ qua, chạy ở CI), mỗi test ghi rõ mô hình nó kiểm.

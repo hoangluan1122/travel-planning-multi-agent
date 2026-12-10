@@ -73,6 +73,10 @@ if grep -Eq '^(GOOGLE_API_KEY|TRAVELMATE_DATABASE_URL)=$' "$DIR/.env"; then
   echo "Còn thiếu GOOGLE_API_KEY hoặc TRAVELMATE_DATABASE_URL trong $DIR/.env: sudo nano $DIR/.env"
   exit 1
 fi
+# Không bắt buộc, nhưng để trống thì trang Điều khoản/Quyền riêng tư/Liên hệ không có tên và email người vận hành.
+if grep -Eq '^(TRAVELMATE_OPERATOR_NAME|TRAVELMATE_CONTACT_EMAIL)=$' "$DIR/.env"; then
+  echo "Lưu ý: TRAVELMATE_OPERATOR_NAME hoặc TRAVELMATE_CONTACT_EMAIL đang trống. Điền giống Render: sudo nano $DIR/.env"
+fi
 # Đổi địa chỉ (ví dụ sang tên miền riêng) thì đổi luôn TRAVELMATE_PUBLIC_URL.
 sed -i "s#^TRAVELMATE_PUBLIC_URL=.*#TRAVELMATE_PUBLIC_URL=https://$SITE#" "$DIR/.env"
 

@@ -139,3 +139,35 @@ def test_only_admins_reach_the_admin_console(env):  # noqa: F811
     assert client.get("/api/v1/admin/users", headers=admin).status_code == 200
     client.cookies.clear()  # signup left the admin signed in by cookie
     assert client.get("/api/v1/admin/users").status_code == 401
+
+
+# --- Wiring: the policy file is read when the app is built, and the operator goes through it too ----
+
+def test_a_bad_policy_file_stops_the_app_when_it_is_built(tmp_path, monkeypatch):
+    import app.main
+
+    bad = tmp_path / "p.json"
+    bad.write_text(json.dumps({"policies": [{"id": "x", "effect": "allow", "actions": ["*"], "when": ["rol:admin"]}]}))
+    monkeypatch.setattr(app.main, "load_policies", lambda: load_policies(bad))
+    with pytest.raises(ValueError, match="rol:admin"):
+        app.main.create_app()
+
+
+async def test_the_operator_token_is_unlimited_by_policy_not_by_an_if(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    import app.trust.policy as policy
+    from app.api.deps import ApiDeps
+
+    settings = SimpleNamespace(travelmate_api_token="op-token", travelmate_daily_plans=3, travelmate_daily_chats=3)
+    deps, token = ApiDeps(settings, store=None), HTTPAuthorizationCredentials(scheme="Bearer", credentials="op-token")
+    assert await deps.quota_owner(None, token, "plan") is None  # rule operator-ai: not limited, nobody charged
+
+    without = tuple(r for r in load_policies() if r["id"] != "operator-ai")
+    monkeypatch.setattr(policy, "load_policies", lambda: without)
+    with pytest.raises(HTTPException) as denied:
+        await deps.quota_owner(None, token, "plan")
+    assert denied.value.status_code == 403

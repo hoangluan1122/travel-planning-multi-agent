@@ -1,7 +1,7 @@
 # Phân quyền trong TravelMate: RBAC, ABAC, ReBAC và PBAC
 
-Mọi câu hỏi "ai được làm gì trên cái gì" đi qua **một hàm**: `authorize(subject, action, resource)` trong
-[`travelmate/app/trust/policy.py`](../../travelmate/app/trust/policy.py). Quy tắc không viết rải rác trong các
+Các quyết định phân quyền ở mục 4 đi qua **một hàm**: `authorize(subject, action, resource)` trong
+[`travelmate/app/trust/policy.py`](../../travelmate/app/trust/policy.py) (phần chưa chuyển ghi rõ ở cuối mục 4). Quy tắc không viết rải rác trong các
 route mà nằm trong một file dữ liệu: [`travelmate/app/trust/policies.json`](../../travelmate/app/trust/policies.json).
 
 ## 1. Bốn mô hình, một bộ máy
@@ -27,8 +27,8 @@ flowchart LR
 
 - **Deny thắng allow**: ví dụ admin bị khoá vẫn bị chặn, dù có quy tắc cho admin.
 - **Mặc định là từ chối**: hành động mới chưa có quy tắc thì không ai làm được, cho đến khi thêm quy tắc.
-- **File chính sách được kiểm tra khi khởi động**: gõ sai tên điều kiện (ví dụ `rol:admin`) thì ứng dụng dừng
-  ngay, không lặng lẽ cho phép hay chặn sai.
+- **File chính sách được kiểm tra khi khởi động**: `create_app()` gọi `load_policies()` trước mọi thứ khác; gõ
+  sai tên điều kiện (ví dụ `rol:admin`) thì ứng dụng dừng ngay, không lặng lẽ cho phép hay chặn sai.
 - **Không làm lộ dữ liệu**: người không có quan hệ với chuyến đi nhận **404** (không biết chuyến đi có tồn
   tại); người được xem nhưng không được sửa thì nhận **403**.
 - Mỗi lần từ chối được ghi log: `authz outcome=deny action=trip:edit resource=trip role=user policy=...`.
@@ -48,15 +48,26 @@ flowchart LR
 | Chỗ | Hành động | Trước đây |
 |---|---|---|
 | Trang quản trị (`admin_user` trong `app/trust/accounts.py`) | `admin:access` | `if user["role"] != "admin"` |
-| Hạn mức AI (`quota_owner` trong `app/api/deps.py`, `/api/v1/me/usage`) | `ai:unlimited` | `user["role"] == "admin"` ở hai nơi |
+| Hạn mức AI (`quota_owner` trong `app/api/deps.py`, `/api/v1/me/usage`): người dùng theo vai trò, token vận hành qua `OPERATOR` | `ai:unlimited` | `user["role"] == "admin"` ở hai nơi; token vận hành bỏ qua bằng `if` |
 | Trang địa điểm đã ẩn (`/api/v1/places/{id}`) | `place:read_hidden` | điều kiện trong câu SQL của `store.place` |
 | Chuyến đi: xem, sửa, xoá, chia sẻ, rời (`trip_guard`) | `trip:*` | `WHERE user_id = ?`: chỉ có chủ, không chia sẻ được |
 
-Tầng dữ liệu vẫn giữ điều kiện chủ sở hữu trong SQL (`store.trip(owner_id, ...)`), nên một route quên gọi
-`authorize` cũng không đọc được chuyến đi của người khác: hai lớp bảo vệ.
+Hàm `store.trip(owner_id, trip_id)` vẫn lọc `WHERE user_id = ?`, nhưng route chuyến đi truyền vào chủ **của
+chuyến đi** (lấy từ `trip_access`) để người được chia sẻ đọc được. Vì vậy với chuyến đi, `trip_guard` là lớp
+kiểm tra duy nhất; mọi route `/me/trips/{id}...` đều gọi nó (test API ở mục 7 kiểm điều này).
 
-Chưa chuyển sang bộ máy chính sách (vẫn đúng, nhưng kiểm tra bằng SQL): chat đã lưu, yêu thích, đánh giá của
-mình. Các tài nguyên này chỉ có quan hệ "chủ sở hữu" và không chia sẻ được.
+Tài khoản bị khoá: chặn trước tiên ở tầng phiên (đăng nhập bị từ chối, phiên cũ không còn được nhận vì
+`user_for_token` chỉ lấy tài khoản `active`). Quy tắc `locked-account` là lớp thứ hai, có test ở mức bộ máy.
+
+Chưa chuyển sang bộ máy chính sách (vẫn đúng, nhưng kiểm tra bằng điều kiện `user_id` trong SQL): chat đã lưu,
+yêu thích, đánh giá và báo cáo đánh giá của mình. Các tài nguyên này chỉ có quan hệ "chủ sở hữu" và không chia
+sẻ được. Ẩn địa điểm khỏi kết quả tìm kiếm (`HidingProvider`) cũng là bộ lọc dữ liệu, không phải quyết định
+phân quyền.
+
+Giới hạn đã biết (chưa sửa, ghi lại cho đúng):
+- `trip_ended` so với ngày của máy chủ (`date.today()`), không theo giờ Việt Nam: lệch tối đa vài giờ quanh nửa đêm.
+- Khi chuyến đi đã đủ 10 người, chủ cũng không đổi được vai trò của một người đang có (cùng hành động
+  `trip:share`); phải bỏ mời rồi mời lại.
 
 ## 5. Chia sẻ chuyến đi (tính năng minh hoạ ReBAC)
 
@@ -80,10 +91,11 @@ theo giờ trong ngày) thêm một dòng vào `CONDITIONS` trong `policy.py`.
 
 ## 7. Kiểm thử
 
-[`travelmate/tests/test_authorization.py`](../../travelmate/tests/test_authorization.py), 15 test (thêm bản
-PostgreSQL trên CI):
+[`travelmate/tests/test_authorization.py`](../../travelmate/tests/test_authorization.py): 17 test chạy trên
+máy (14 ở mức bộ máy và nối dây, 3 test API trên SQLite), cộng 3 test API chạy lại trên PostgreSQL ở CI:
 
-- **PBAC**: mọi quy tắc khai đúng mô hình và điều kiện; file sai thì ứng dụng dừng; mặc định từ chối; deny thắng allow.
+- **PBAC**: mọi quy tắc khai đúng mô hình và điều kiện; file sai thì `create_app()` dừng; mặc định từ chối;
+  deny thắng allow; bỏ quy tắc `operator-ai` khỏi file thì token vận hành nhận 403 (chứng minh không còn `if` riêng).
 - **RBAC**: trang quản trị, lượt AI không giới hạn, địa điểm ẩn theo vai trò.
 - **ABAC**: tài khoản khoá bị chặn kể cả khi là admin; chuyến đi đã kết thúc; giới hạn 10 người.
 - **ReBAC**: bảng quyền ở mục 3 cho chủ, người cùng sửa, người chỉ xem, người lạ, admin.

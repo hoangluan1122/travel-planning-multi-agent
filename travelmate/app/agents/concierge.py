@@ -25,6 +25,7 @@ keyword router makes the decision so the chat keeps working.
 
 import asyncio
 import functools
+import itertools
 import json
 import logging
 import re
@@ -394,7 +395,10 @@ class ConciergeAgent:
 
 
 PLAN_VERBS = re.compile(r"lên lịch|lập lịch|xếp lịch|lên kế hoạch|lập kế hoạch|lịch trình cho|tạo lịch")
-COST_QUESTION = re.compile(r"chi phí|bao nhiêu|tốn|đủ không|có đủ|tiết kiệm|thì sao|nếu")
+# A question about money; "tiết kiệm" is a travel style, so "lên kế hoạch ... tiết kiệm" still asks for a plan.
+COST_ASK = re.compile(r"chi phí|bao nhiêu|tốn|đủ không|có đủ|thì sao|nếu")
+# "Ngân sách 5 triệu, đi Đà Lạt 3 ngày" / "Lịch trình Đà Lạt 3 ngày, ngân sách 5 triệu": a trip to plan.
+TRIP_ASK = re.compile(r"lịch trình|kế hoạch|\bđi\b")
 WHERE_TO_GO = re.compile(r"đi đâu|nên đến đâu|chỗ nào đẹp|gợi ý điểm đến|where to go")
 MONTH = re.compile(r"tháng\s*(1[0-2]|[1-9])(?!\d)")
 
@@ -426,6 +430,27 @@ STAY = re.compile(r"khách sạn|nhà nghỉ|homestay|chỗ ở|nơi ở", re.I)
 PLACE_AFTER = re.compile(
     r"(?:\bở|\btại|\bđi|\bđến|\bvề|(?i:\bthời tiết))\s+((?:[A-ZĐÀ-Ỹ][\wÀ-ỹ]*)(?:\s+[A-ZĐÀ-Ỹ][\wÀ-ỹ]*){0,3})"
 )
+PLACE_WORDS = {"ở", "tại", "đi", "đến", "về"}
+
+
+# Một điểm đến quen thuộc (danh mục tỉnh + nơi hay đi) nhắc ở bất kỳ đâu trong câu, viết hoa hay thường.
+@functools.lru_cache(maxsize=1)
+def known_destination_pattern():
+    from app.tools.places.destination_names import POPULAR
+    from app.tools.places.vietnam_regions import load_catalog
+
+    names = {n.casefold(): n for n in [r["name"] for r in load_catalog().current] + POPULAR}
+    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(rf"(?<!\w)({alternatives})(?!\w)"), names
+
+
+def known_destination(text):
+    """A well-known destination named anywhere in the text ("đà lạt" -> "Đà Lạt"), else None."""
+    pattern, names = known_destination_pattern()
+    match = pattern.search(text.casefold())
+    return names[match.group(1)] if match else None
+
+
 ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 DM_DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b")
 PEOPLE = re.compile(r"(\d{1,2})\s*(?:người|khách|ng\b)", re.I)
@@ -487,8 +512,17 @@ def found_dates(text):
 def extract_slots(text):
     """Trip details a keyword parser can read with confidence; anything unclear stays unset."""
     data = {}
+    # "đi đâu", "đi biển" name no place.
     if (match := PLACE_AFTER.search(text)) and not re.match(r"(?i)(đâu|nào|biển|núi)(?!\w)", match.group(1).strip()):
-        data["destination"] = match.group(1).strip()  # "đi đâu", "đi biển" name no place
+        # "thời tiết ở Đà Lạt": drop the "ở"; a lowercase word ("thời tiết đà lạt") is not read as a name here.
+        words = match.group(1).split()
+        while words and words[0].casefold() in PLACE_WORDS:
+            words.pop(0)
+        name = " ".join(itertools.takewhile(lambda w: w[0].isupper(), words))
+        if name:
+            data["destination"] = name
+    if "destination" not in data and (known := known_destination(text)):
+        data["destination"] = known  # "Đà Lạt ngày 20/12 thời tiết thế nào", "lịch trình đà lạt 3 ngày"
     dates = found_dates(text)
     if dates:
         data["start_date"] = dates[0]
@@ -530,6 +564,13 @@ def rule_decision(session, text):
     return single_rule_decision(session, text, slots)
 
 
+# "Ngân sách 5 triệu, đi Đà Lạt 3 ngày" names a place and a length and asks nothing about money: it wants a plan,
+# the budget is one of its details.
+def is_trip_to_plan(lowered, slots):
+    return bool(slots.destination and (DAYS.search(lowered) or slots.start_date) and TRIP_ASK.search(lowered)
+                and not COST_ASK.search(lowered))
+
+
 # Định tuyến một câu hỏi đơn theo từ khoá.
 def single_rule_decision(session, text, slots):
     lowered = text.casefold()
@@ -537,12 +578,15 @@ def single_rule_decision(session, text, slots):
         # "đi biển 3 ngày đi đâu" asks which destination, not for places in a city not chosen yet.
         return Decision(action="hand_off", hand_off=HandOff(
             agent="guide_advisor", reason="Chuyển theo từ khoá: hỏi nên đi đâu.", slots=slots, question=text))
-    if PLAN_VERBS.search(lowered) and not COST_QUESTION.search(lowered):
+    if PLAN_VERBS.search(lowered) and not COST_ASK.search(lowered):
         # "lên lịch 3 ngày ở Đà Lạt, ngân sách 5 triệu" makes a plan; the budget is one of its details.
         return Decision(action="hand_off", hand_off=HandOff(
             agent="trip_planner", reason="Chuyển theo từ khoá: muốn lập lịch.", slots=slots))
     for agent, pattern in ROUTES:
         if re.search(pattern, lowered):
+            if agent == "budget_advisor" and is_trip_to_plan(lowered, slots):
+                return Decision(action="hand_off", hand_off=HandOff(
+                    agent="trip_planner", reason="Chuyển theo từ khoá: muốn lập lịch.", slots=slots))
             query = None
             if agent == "place_finder":
                 category = "restaurant" if FOOD.search(lowered) else "hotel" if STAY.search(lowered) else "attraction"
