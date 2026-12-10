@@ -22,9 +22,9 @@ class Provider(DemoProvider):
         ticket = TicketInfo(group_id="hue-tu-duc", label="Vé lăng Tự Đức", adult_vnd=150000,
                             sources=["https://tuoitre.vn/x"], checked=date(2026, 11, 5))
         return PlaceResult(places=[
-            Place(id="osm:1", name="Lăng Tự Đức", address="Huế", latitude=16.43, longitude=107.56, source="osm",
+            Place(id="osm:node/1", name="Lăng Tự Đức", address="Huế", latitude=16.43, longitude=107.56, source="osm",
                   types=["tomb"], ticket=ticket),
-            Place(id="osm:2", name="Chùa Thiên Mụ", address="Huế", latitude=16.45, longitude=107.54, source="osm",
+            Place(id="osm:way/2", name="Chùa Thiên Mụ", address="Huế", latitude=16.45, longitude=107.54, source="osm",
                   types=["temple"]),
         ])
 
@@ -192,8 +192,8 @@ def test_editing_a_trip_validates_and_recomputes_the_budget(env):
     days = trip["result"]["draft"]["days"]
     first = days[0]["activities"][0]
     # Add a favourite (Lăng Tự Đức, 150.000 ₫ ticket) to day 1.
-    assert client.put("/api/v1/me/favorites/osm:1", headers=headers).status_code == 200
-    other = "osm:2" if first["place_id"] == "osm:1" else "osm:1"
+    assert client.put("/api/v1/me/favorites/osm:node/1", headers=headers).status_code == 200
+    other = "osm:way/2" if first["place_id"] == "osm:node/1" else "osm:node/1"
     edited = [{"date": days[0]["date"], "activities": [
         first, {"place_id": other, "start_minute": 900, "end_minute": 1000}]}, days[1]]
     added = [] if other in {p["id"] for p in trip["result"]["places"]} else [other]
@@ -203,7 +203,7 @@ def test_editing_a_trip_validates_and_recomputes_the_budget(env):
     result = r.json()["result"]
     assert result["edited"] is True and result["self_check"]["scheduled_by"] == "manual"
     assert float(result["budget"]["known_subtotal"]) == 300000
-    assert any(p["id"] == "osm:1" for p in result["places"])
+    assert any(p["id"] == "osm:node/1" for p in result["places"])
 
 
 @pytest.mark.parametrize("change,message", [
@@ -228,7 +228,7 @@ def test_only_favourites_can_be_added(env):
     remember(client, headers)
     trip = make_trip(client, headers)
     days = trip["result"]["draft"]["days"]
-    r = client.patch(f"/api/v1/me/trips/{trip['id']}", json={"draft": {"days": days}, "added_place_ids": ["osm:2"]},
+    r = client.patch(f"/api/v1/me/trips/{trip['id']}", json={"draft": {"days": days}, "added_place_ids": ["osm:way/2"]},
                      headers=headers)
     assert r.status_code == 400
 
@@ -239,15 +239,15 @@ def test_only_favourites_can_be_added(env):
 def test_favourites_and_place_page(env):
     client, _ = env
     headers, _ = signup(client)
-    assert client.put("/api/v1/me/favorites/osm:1", headers=headers).status_code == 404  # never seen yet
+    assert client.put("/api/v1/me/favorites/osm:node/1", headers=headers).status_code == 404  # never seen yet
     remember(client, headers)
-    assert client.put("/api/v1/me/favorites/osm:1", headers=headers).status_code == 200
+    assert client.put("/api/v1/me/favorites/osm:node/1", headers=headers).status_code == 200
     assert [p["name"] for p in client.get("/api/v1/me/favorites", headers=headers).json()] == ["Lăng Tự Đức"]
-    page = client.get("/api/v1/places/osm:1", headers=headers).json()
+    page = client.get("/api/v1/places/osm:node/1", headers=headers).json()
     assert page["favorite"] is True and float(page["place"]["ticket"]["adult_vnd"]) == 150000
     assert page["average_rating"] is None and page["reviews"] == []
-    assert client.delete("/api/v1/me/favorites/osm:1", headers=headers).status_code == 200
-    assert client.get("/api/v1/places/osm:404").status_code == 404
+    assert client.delete("/api/v1/me/favorites/osm:node/1", headers=headers).status_code == 200
+    assert client.get("/api/v1/places/osm:node/404").status_code == 404
 
 
 def test_review_lifecycle_with_moderation_and_reports(env):
@@ -256,19 +256,19 @@ def test_review_lifecycle_with_moderation_and_reports(env):
     author, _ = signup(client, "an@example.com", "An")
     reader, _ = signup(client, "binh@example.com", "Bình")
     remember(client, author)
-    review = client.put("/api/v1/places/osm:1/review", json={"rating": 5, "text": "Kiến trúc đẹp, yên tĩnh."},
+    review = client.put("/api/v1/places/osm:node/1/review", json={"rating": 5, "text": "Kiến trúc đẹp, yên tĩnh."},
                         headers=author)
     assert review.status_code == 200 and review.json()["status"] == "pending"
-    assert client.put("/api/v1/places/osm:1/review", json={"rating": 6, "text": "Quá ngắn"}, headers=author).status_code == 422
+    assert client.put("/api/v1/places/osm:node/1/review", json={"rating": 6, "text": "Quá ngắn"}, headers=author).status_code == 422
     # Pending reviews are visible to their author only.
-    assert len(client.get("/api/v1/places/osm:1", headers=author).json()["reviews"]) == 1
-    assert client.get("/api/v1/places/osm:1", headers=reader).json()["reviews"] == []
+    assert len(client.get("/api/v1/places/osm:node/1", headers=author).json()["reviews"]) == 1
+    assert client.get("/api/v1/places/osm:node/1", headers=reader).json()["reviews"] == []
     # Only admins moderate.
     assert client.get("/api/v1/admin/moderation", headers=reader).status_code == 403
     queue = client.get("/api/v1/admin/moderation", headers=admin).json()
     review_id = queue["pending"][0]["id"]
     assert client.post(f"/api/v1/admin/reviews/{review_id}/moderate", json={"action": "approve"}, headers=admin).status_code == 200
-    page = client.get("/api/v1/places/osm:1", headers=reader).json()
+    page = client.get("/api/v1/places/osm:node/1", headers=reader).json()
     assert page["average_rating"] == 5 and page["reviews"][0]["author"] == "An"
     # Reports: not your own review, once per user, then the admin hides it.
     assert client.post(f"/api/v1/reviews/{review_id}/report", json={"reason": "spam"}, headers=author).status_code == 400
@@ -278,11 +278,11 @@ def test_review_lifecycle_with_moderation_and_reports(env):
     assert reported[0]["report_count"] == 1 and "spam" in reported[0]["reasons"]
     client.post(f"/api/v1/admin/reviews/{review_id}/moderate", json={"action": "hide", "note": "Nội dung spam"},
                 headers=admin)
-    assert client.get("/api/v1/places/osm:1", headers=reader).json()["reviews"] == []
+    assert client.get("/api/v1/places/osm:node/1", headers=reader).json()["reviews"] == []
     mine = client.get("/api/v1/me/reviews", headers=author).json()[0]
     assert mine["status"] == "hidden" and mine["moderation_note"] == "Nội dung spam"
     # Editing a review sends it back to moderation.
-    client.put("/api/v1/places/osm:1/review", json={"rating": 4, "text": "Sửa lại: vẫn rất đẹp."}, headers=author)
+    client.put("/api/v1/places/osm:node/1/review", json={"rating": 4, "text": "Sửa lại: vẫn rất đẹp."}, headers=author)
     assert client.get("/api/v1/me/reviews", headers=author).json()[0]["status"] == "pending"
 
 
@@ -312,16 +312,16 @@ def test_hidden_places_disappear_for_users(env):
     admin, _ = signup(client, "admin@example.com", "Quản trị")
     member, _ = signup(client)
     remember(client, member)
-    client.put("/api/v1/me/favorites/osm:2", headers=member)
-    r = client.patch("/api/v1/admin/places/osm:2", json={"hidden": True, "admin_note": "Đang trùng tu"}, headers=admin)
+    client.put("/api/v1/me/favorites/osm:way/2", headers=member)
+    r = client.patch("/api/v1/admin/places/osm:way/2", json={"hidden": True, "admin_note": "Đang trùng tu"}, headers=admin)
     assert r.json()["hidden"] is True and r.json()["admin_note"] == "Đang trùng tu"
     found = client.post("/api/v1/places/search", json={"destination": "Huế"}, headers=member).json()["places"]
-    assert [p["id"] for p in found] == ["osm:1"]
-    assert client.get("/api/v1/places/osm:2", headers=member).status_code == 404
-    assert client.get("/api/v1/places/osm:2", headers=admin).status_code == 200
+    assert [p["id"] for p in found] == ["osm:node/1"]
+    assert client.get("/api/v1/places/osm:way/2", headers=member).status_code == 404
+    assert client.get("/api/v1/places/osm:way/2", headers=admin).status_code == 200
     assert client.get("/api/v1/me/favorites", headers=member).json() == []
     places = client.get("/api/v1/admin/places?hidden=true", headers=admin).json()
-    assert [p["place"]["id"] for p in places] == ["osm:2"]
+    assert [p["place"]["id"] for p in places] == ["osm:way/2"]
 
 
 def test_hidden_places_never_reach_ai_plans(env):
@@ -329,11 +329,11 @@ def test_hidden_places_never_reach_ai_plans(env):
     admin, _ = signup(client, "admin@example.com", "Quản trị")
     member, _ = signup(client)
     remember(client, member)
-    client.patch("/api/v1/admin/places/osm:1", json={"hidden": True}, headers=admin)
+    client.patch("/api/v1/admin/places/osm:node/1", json={"hidden": True}, headers=admin)
     plan = client.post("/api/v1/plans/preview", json=trip_payload(), headers=member).json()
-    assert "osm:1" not in {p["id"] for p in plan["places"]}
+    assert "osm:node/1" not in {p["id"] for p in plan["places"]}
     scheduled = {a["place_id"] for d in plan["draft"]["days"] for a in d["activities"]}
-    assert "osm:1" not in scheduled
+    assert "osm:node/1" not in scheduled
 
 
 def test_signed_in_chats_are_saved_restored_and_private(env):
@@ -467,3 +467,19 @@ def test_reset_email_is_sent_when_smtp_is_configured(tmp_path):
     assert "view=forgot&reset=" in sent[1][2]
     unknown = client.post("/api/v1/auth/forgot", json={"email": "ai@example.com"}).json()
     assert unknown["message"] == r["message"] and len(sent) == 2  # no enumeration, no email
+
+
+def test_real_place_ids_with_a_slash_work_as_the_browser_sends_them(env):
+    """Real ids are "osm:node/123"; the page sends them URL-encoded ("osm%3Anode%2F1"), and the
+    server decodes %2F to "/" before routing, so every place route must accept a slash."""
+    client, _ = env
+    headers, _ = signup(client)
+    remember(client, headers)
+    encoded = "osm%3Anode%2F1"
+    assert client.put(f"/api/v1/me/favorites/{encoded}", headers=headers).status_code == 200
+    assert client.get(f"/api/v1/places/{encoded}", headers=headers).json()["place"]["name"] == "Lăng Tự Đức"
+    review = client.put(f"/api/v1/places/{encoded}/review", json={"rating": 5, "text": "Rất đẹp và yên tĩnh."},
+                        headers=headers)
+    assert review.status_code == 200
+    assert client.delete(f"/api/v1/places/{encoded}/review", headers=headers).status_code == 200
+    assert client.delete(f"/api/v1/me/favorites/{encoded}", headers=headers).status_code == 200

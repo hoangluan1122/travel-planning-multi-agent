@@ -142,7 +142,7 @@
         if(dev){banner.hidden=false;banner.querySelector('details').open=true}
         throw Object.assign(Error(expired?'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.':'Bạn cần đăng nhập để dùng chức năng này.'),{auth:true});
       }
-      if(response.status===422) throw Error('Thông tin chưa hợp lệ: '+(Array.isArray(body.detail)?body.detail.map(e=>`${e.loc.slice(1).join('.')}: ${e.msg}`).join('; '):'Kiểm tra lại biểu mẫu.'));
+      if(response.status===422) throw Error((Array.isArray(body.detail)?[...new Set(body.detail.map(e=>e.msg))].join(' '):'Kiểm tra lại biểu mẫu.'));
       // Some errors carry an object detail ({message, job_id}: a plan already running).
       const detail=body.detail&&typeof body.detail==='object'&&!Array.isArray(body.detail)?body.detail:null;
       throw Object.assign(Error(response.status===504?'Quá thời gian xử lý. Vui lòng thử lại.':detail?.message || body.detail || `Máy chủ báo lỗi ${response.status}. Vui lòng thử lại.`),{status:response.status,jobId:detail?.job_id});

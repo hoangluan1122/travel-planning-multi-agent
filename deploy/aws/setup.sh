@@ -50,6 +50,7 @@ if [ ! -f "$DIR/.env" ]; then
 # Điền 2 dòng trống bên dưới (GOOGLE_API_KEY, TRAVELMATE_DATABASE_URL) rồi chạy lại: sudo bash setup.sh
 GOOGLE_API_KEY=
 TRAVELMATE_DATABASE_URL=
+# Nên điền (giống Render): trang Điều khoản/Liên hệ hiện tên và email này.
 TRAVELMATE_ADMIN_EMAIL=
 TRAVELMATE_OPERATOR_NAME=
 TRAVELMATE_CONTACT_EMAIL=

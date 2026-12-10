@@ -75,7 +75,7 @@ class ApiDeps:
             return
         user, _ = await session_from(request, credentials, self.store)
         if user is None:
-            raise HTTPException(401, "Invalid API token")
+            raise HTTPException(401, "Bạn cần đăng nhập để dùng chức năng này.")
 
     # Phiên đăng nhập đọc từ cookie HttpOnly hoặc Bearer token.
     async def user(self, request, credentials):

@@ -53,6 +53,12 @@ def create_app(settings=None, orchestrator=None, provider=None, chat=None, store
     jobs = PlanJobs()
 
     app = FastAPI(title="TravelMate API", version="0.1.0")
+    # Lỗi nhập liệu bằng tiếng Việt, có tên trường dễ hiểu (app/api/errors.py).
+    from fastapi.exceptions import RequestValidationError
+
+    from app.api.errors import validation_error
+
+    app.add_exception_handler(RequestValidationError, validation_error)
     # Lưu vào app.state để test và các phần khác lấy ra được.
     app.state.services, app.state.chat, app.state.store, app.state.plan_jobs = services, services.chat, store, jobs
 
