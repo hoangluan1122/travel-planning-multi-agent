@@ -186,3 +186,56 @@ def test_without_the_model_where_to_go_asks_the_guide_and_a_month_gets_its_dates
     assert weather.agent == "weather_advisor" and (weather.period_start, weather.period_end) == (start, end)
     assert (start.month, start.day, (end - start).days) == (1, 8, 13) and start > date.today()
     assert month_period("tháng 12 này") == month_period("tháng 12") and month_period("hôm nay") == (None, None)
+
+
+async def test_where_to_go_suggests_destinations_with_sources():
+    concierge = FixedConcierge(hand("guide_advisor", question="tôi muốn đi biển 3 ngày, đi đâu được?"))
+    _, reply = await ChatService(Orchestrator(), Provider(), concierge).handle(None, "tôi muốn đi biển 3 ngày, đi đâu được?")
+    assert reply.text.startswith("Gợi ý cho chuyến đi biển 3 ngày: Nha Trang")
+    assert all(c.url.startswith("https://en.wikivoyage.org/wiki/") for c in reply.citations) and len(reply.citations) == 4
+
+
+def test_every_idea_has_a_source_and_suits_at_most_its_days():
+    from app.agents.concierge import destination_ideas, load_ideas
+
+    assert all(d["source"].startswith("https://en.wikivoyage.org/wiki/") and d["kinds"] for d in load_ideas())
+    one_day = destination_ideas("đi 1 ngày đi đâu")
+    assert "Phú Quốc" not in one_day.text and "Hội An" in one_day.text
+
+
+class LandmarkBase:
+    async def landmark(self, name, destination):
+        return ("Hoàng Thành Huế", *DAI_NOI)
+
+
+async def test_a_landmark_the_place_search_misses_is_found_on_the_map():
+    from types import SimpleNamespace
+
+    concierge = FixedConcierge(hand("place_finder", slots=TripSlots(destination="Huế"), place_query=PlaceQuery(
+        category="restaurant", keyword="cà phê", near="Đại Nội")))
+    provider = NearProvider()
+    provider.found.pop("Đại Nội")  # the place search does not know the name
+    service = ChatService(Orchestrator(), provider, concierge, guide=SimpleNamespace(base=LandmarkBase()))
+    _, reply = await service.handle(None, "gần Đại Nội có quán cà phê nào")
+    assert [p.name for p in reply.places] == ["Cà phê sát cổng", "Cà phê Thành Nội"]
+    assert "gần Hoàng Thành Huế" in reply.text
+
+
+async def test_weather_reads_the_place_from_the_question_when_the_model_leaves_it_out():
+    start = date.today() + timedelta(days=40)
+    concierge = FixedConcierge(hand("weather_advisor", period_start=start, period_end=start + timedelta(days=13)))
+    provider = MonthProvider()
+    session, reply = await ChatService(Orchestrator(), provider, concierge).handle(
+        None, "đi Sa Pa tháng 1 có lạnh không, nên mang gì")
+    assert session.slots.destination == "Sa Pa" and "Nên mang: áo khoác dày" in reply.text
+
+
+def test_without_the_model_the_place_after_weather_and_a_plan_with_a_budget_are_understood():
+    from app.agents.concierge import ChatSession, rule_decision
+
+    weather = rule_decision(ChatSession(), "Thời tiết Đà Lạt ngày 20/12?").hand_off
+    assert weather.agent == "weather_advisor" and weather.slots.destination == "Đà Lạt"
+    plan = rule_decision(ChatSession(), "Lên lịch 3 ngày ở Đà Lạt cho 2 người, ngân sách 5 triệu")
+    assert plan.hand_off.agent == "trip_planner" and plan.hand_off.slots.budget_vnd == 5_000_000
+    cost = rule_decision(ChatSession(), "lịch trình này chi phí bao nhiêu")
+    assert cost.hand_off.agent == "budget_advisor"

@@ -295,6 +295,23 @@ class KnowledgeBase:
         self.cache[key] = out
         return out
 
+    # Toạ độ một địa danh theo OpenStreetMap ("Đại Nội, Huế" -> Hoàng Thành Huế), để tìm quán "gần ...".
+    async def landmark(self, name, destination):
+        """(name, latitude, longitude) of the best OSM match, or None (also when the source is down)."""
+        place = f"{name}, {destination}" if destination and plain(destination) not in plain(name) else name
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport,
+                                         headers={"User-Agent": USER_AGENT}) as client:
+                response = await client.get(NOMINATIM_URL, params={
+                    "q": place, "format": "jsonv2", "countrycodes": "vn", "limit": "1"})
+                response.raise_for_status()
+                found = response.json()
+            hit = found[0]
+            return hit.get("name") or name, float(hit["lat"]), float(hit["lon"])
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError) as exc:
+            logger.warning("knowledge landmark outcome=failed error_type=%s", type(exc).__name__)
+            return None
+
     # Tìm trong một nguồn và xếp các đoạn theo độ liên quan.
     async def search(self, query, source, destination=None):
         """Return (title, url, text, source) passages ranked by overlap with the query."""

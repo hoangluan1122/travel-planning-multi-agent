@@ -24,6 +24,7 @@ keyword router makes the decision so the chat keeps working.
 # một bộ định tuyến theo từ khoá quyết định thay.
 
 import asyncio
+import functools
 import json
 import logging
 import re
@@ -31,6 +32,8 @@ import time
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Literal
 
 from pydantic import Field, ValidationError, model_validator
@@ -390,6 +393,8 @@ class ConciergeAgent:
         return state["decision"]
 
 
+PLAN_VERBS = re.compile(r"lên lịch|lập lịch|xếp lịch|lên kế hoạch|lập kế hoạch|lịch trình cho|tạo lịch")
+COST_QUESTION = re.compile(r"chi phí|bao nhiêu|tốn|đủ không|có đủ|tiết kiệm|thì sao|nếu")
 WHERE_TO_GO = re.compile(r"đi đâu|nên đến đâu|chỗ nào đẹp|gợi ý điểm đến|where to go")
 MONTH = re.compile(r"tháng\s*(1[0-2]|[1-9])(?!\d)")
 
@@ -419,7 +424,7 @@ STAY = re.compile(r"khách sạn|nhà nghỉ|homestay|chỗ ở|nơi ở", re.I)
 
 
 PLACE_AFTER = re.compile(
-    r"(?:\bở|\btại|\bđi|\bđến|\bvề)\s+((?:[A-ZĐÀ-Ỹ][\wÀ-ỹ]*)(?:\s+[A-ZĐÀ-Ỹ][\wÀ-ỹ]*){0,3})"
+    r"(?:\bở|\btại|\bđi|\bđến|\bvề|(?i:\bthời tiết))\s+((?:[A-ZĐÀ-Ỹ][\wÀ-ỹ]*)(?:\s+[A-ZĐÀ-Ỹ][\wÀ-ỹ]*){0,3})"
 )
 ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 DM_DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b")
@@ -532,6 +537,10 @@ def single_rule_decision(session, text, slots):
         # "đi biển 3 ngày đi đâu" asks which destination, not for places in a city not chosen yet.
         return Decision(action="hand_off", hand_off=HandOff(
             agent="guide_advisor", reason="Chuyển theo từ khoá: hỏi nên đi đâu.", slots=slots, question=text))
+    if PLAN_VERBS.search(lowered) and not COST_QUESTION.search(lowered):
+        # "lên lịch 3 ngày ở Đà Lạt, ngân sách 5 triệu" makes a plan; the budget is one of its details.
+        return Decision(action="hand_off", hand_off=HandOff(
+            agent="trip_planner", reason="Chuyển theo từ khoá: muốn lập lịch.", slots=slots))
     for agent, pattern in ROUTES:
         if re.search(pattern, lowered):
             query = None
@@ -685,6 +694,9 @@ class ChatService:
         query = hand.place_query or PlaceQuery()
         destination = query.destination or session.slots.destination
         if not destination:
+            asked = last_user_text(session)
+            if WHERE_TO_GO.search(asked.casefold()):
+                return destination_ideas(asked)
             return ChatMessage(role="assistant", agent="place_finder", text="Bạn muốn tìm ở thành phố nào?")
         session.slots = session.slots.merged(TripSlots(destination=destination))
         keyword = NEAR_WORDS.sub(" ", query.keyword).strip() if query.near else query.keyword.strip()
@@ -736,8 +748,15 @@ class ChatService:
                 destination=destination, category="attraction", keyword=name, limit=1, radius_m=8000))
         except (AgentError, TimeoutError, ValidationError) as exc:
             logger.warning("chat landmark outcome=failed error_type=%s", type(exc).__name__)
+            found = None
+        if found and found.places:
+            return found.places[0]
+        # OSM often names it otherwise ("Đại Nội" is mapped as "Hoàng Thành Huế"): ask the map search.
+        base = getattr(self.guide, "base", None)
+        point = await base.landmark(name, destination) if hasattr(base, "landmark") else None
+        if point is None:
             return None
-        return found.places[0] if found.places else None
+        return SimpleNamespace(name=point[0], latitude=point[1], longitude=point[2])
 
     # Chuyên gia lịch trình: thiếu thông tin thì hỏi tiếp; đủ thì gọi orchestrator lập lịch như trang Tạo
     # chuyến đi.
@@ -814,6 +833,11 @@ class ChatService:
     # Chuyên gia thời tiết: dự báo (Open-Meteo, dự phòng MET Norway) có nhiệt độ và khả năng mưa; ngày quá
     # xa thì kể thời tiết cùng kỳ các năm trước. Hỏi 'nên mang gì' thì gợi ý theo nhiệt độ và mưa.
     async def weather_advisor(self, session, hand, context):
+        if not session.slots.destination:
+            # The model sometimes leaves the place out of slots ("đi Sa Pa tháng 1 có lạnh không").
+            named = extract_slots(hand.question or last_user_text(session)).destination
+            if named:
+                session.slots = session.slots.merged(TripSlots(destination=named))
         slots = session.slots
         if not slots.destination:
             return ChatMessage(role="assistant", agent="weather_advisor", text="Bạn muốn xem thời tiết ở đâu?")
@@ -851,6 +875,8 @@ class ChatService:
     # Hướng dẫn viên: trả lời có nguồn về lịch sử, giá vé, giờ mở cửa.
     async def guide_advisor(self, session, hand, context):
         question = (hand.question or session.messages[-1].text).strip()
+        if WHERE_TO_GO.search(question.casefold()) and not session.slots.destination:
+            return destination_ideas(question)
         answer = await self.guide.ask(question, context, session.slots.destination)
         text = answer.text
         if answer.answered_by == "extractive":
@@ -928,3 +954,43 @@ def packing_tip(days, typical):
 
 
 RAINY_CODES = {51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99}
+
+
+# --- "đi đâu": gợi ý điểm đến từ danh sách soạn tay (app/data/destination_ideas.json) ----------------
+
+IDEA_KINDS = [
+    (r"biển|bãi tắm|beach|tắm", "biển"), (r"đảo|island", "đảo"), (r"núi|leo|trekking|mountain", "núi"),
+    (r"mát|lạnh|se lạnh|cool", "mát"), (r"phố cổ|cổ kính|old town", "phố cổ"), (r"lịch sử|di tích|history", "lịch sử"),
+    (r"ăn|ẩm thực|food", "ẩm thực"), (r"thiên nhiên|hang|động|nature|cave", "thiên nhiên"),
+    (r"sông nước|miền tây|chợ nổi", "sông nước"), (r"di sản|heritage", "di sản"),
+]
+DAYS_ASKED = re.compile(r"(\d{1,2})\s*(ngày|day)")
+
+
+@functools.cache
+def load_ideas():
+    path = Path(__file__).resolve().parents[1] / "data" / "destination_ideas.json"
+    return json.loads(path.read_text(encoding="utf-8"))["destinations"]
+
+
+def last_user_text(session):
+    return next((m.text for m in reversed(session.messages) if m.role == "user"), "")
+
+
+def destination_ideas(text):
+    """Up to 4 destinations that fit the kind of trip and the days asked, with their Wikivoyage pages."""
+    lowered = text.casefold()
+    kinds = [kind for pattern, kind in IDEA_KINDS if re.search(pattern, lowered)]
+    days = int(match.group(1)) if (match := DAYS_ASKED.search(lowered)) else None
+    ideas = [d for d in load_ideas() if not kinds or set(kinds) & set(d["kinds"])]
+    if days is not None:
+        ideas = [d for d in ideas if d["days"] <= days] or ideas
+    ideas = ideas[:4]
+    wish = f" đi {', '.join(kinds)}" if kinds else ""
+    length = f" {days} ngày" if days else ""
+    lines = "; ".join(f"{d['name']} ({d['note']})" for d in ideas)
+    citations = [Citation(id=f"d{i + 1}", source="wikivoyage", title=d["name"], url=d["source"])
+                 for i, d in enumerate(ideas)]
+    return ChatMessage(role="assistant", agent="guide_advisor", citations=citations, text=(
+        f"Gợi ý cho chuyến{wish}{length}: {lines}. Bạn chọn nơi nào, mình tìm chỗ chơi, quán ăn hoặc lập lịch "
+        "cho nơi đó."))
