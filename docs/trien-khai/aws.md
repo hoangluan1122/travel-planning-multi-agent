@@ -101,7 +101,7 @@ sudo nano /opt/travelmate/.env
 |---|---|
 | `GOOGLE_API_KEY` | Khoá Gemini (giống trên Render) |
 | `TRAVELMATE_DATABASE_URL` | Chuỗi kết nối Neon (giống trên Render) để hai trang dùng chung dữ liệu |
-| `TRAVELMATE_ADMIN_EMAIL`, `TRAVELMATE_OPERATOR_NAME`, `TRAVELMATE_CONTACT_EMAIL` | Như trên Render (có thể để trống) |
+| `TRAVELMATE_ADMIN_EMAIL`, `TRAVELMATE_OPERATOR_NAME`, `TRAVELMATE_CONTACT_EMAIL` | Điền giống Render. Để trống thì trang Điều khoản, Quyền riêng tư và Liên hệ không có tên và email người vận hành |
 
 `TRAVELMATE_API_TOKEN` được tạo ngẫu nhiên ngay trên máy; `TRAVELMATE_PUBLIC_URL` được điền sẵn.
 Lưu bằng `Ctrl+O`, `Enter`, thoát bằng `Ctrl+X`, rồi chạy lại:
