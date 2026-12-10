@@ -140,11 +140,14 @@ async def test_repeated_search_is_refused_and_budget_falls_back_to_quotes():
     from scripted_llm import ScriptedClient
 
     searches = [("Huế", "wikipedia"), ("Huế", "wikipedia"), ("Huế 2", "wikivoyage"), ("Huế 3", "tickets"),
-                ("Huế 4", "wikipedia"), ("Huế 5", "wikipedia")]
+                ("Huế 4", "wikipedia"), ("Huế 5", "wikipedia"), ("Huế 6", "wikipedia")]
     model = ScriptedClient(scripted(searches=searches))
     base = FakeBase()
-    answer = await KnowledgeAgent(base, lambda: model, max_llm_calls=8).ask("Huế?", Context())
-    assert len(base.queries) == 4  # the repeat and over-budget calls never reach the sources
+    answer = await KnowledgeAgent(base, lambda: model, max_llm_calls=9).ask("Huế?", Context())
+    # 2 looked up before the model starts (tickets, wikipedia for "Huế") + its own 4; the repeats of what
+    # was already found and the over-budget call never reach the sources.
+    assert base.queries[:2] == [("Huế", "tickets"), ("Huế", "wikipedia")]
+    assert len(base.queries) == 6
     assert any("Already searched" in str(o) for o in model.observations)
     assert any("budget used up" in str(o) for o in model.observations)
     assert answer.answered_by == "extractive" and answer.citations

@@ -463,7 +463,9 @@ class OpenDataProvider:
             if not self.backup_weather:
                 raise
             return await self.backup_forecast(location, requested)
-        days = [WeatherDay(date=d.date, weather_code=d.weather_code) for d in report.days if d.weather_code is not None]
+        days = [WeatherDay(date=d.date, weather_code=d.weather_code, rain_chance=d.precipitation_probability,
+                           temp_min_c=rounded(d.temp_min_c), temp_max_c=rounded(d.temp_max_c))
+                for d in report.days if d.weather_code is not None]
         # "not_flagged" is the specialist's own label, not something to show travellers.
         warnings = [w for w in report.warnings if "not_flagged" not in w]
         for d in report.days:
@@ -483,7 +485,8 @@ class OpenDataProvider:
             logger.warning("weather source=met-norway outcome=failed error_type=%s", type(exc).__name__)
             raise AgentError("Both weather sources failed") from exc
         found = [met[d] for d in requested if d in met]
-        days = [WeatherDay(date=d.date, weather_code=d.weather_code) for d in found]
+        days = [WeatherDay(date=d.date, weather_code=d.weather_code, temp_min_c=rounded(d.temp_min_c),
+                           temp_max_c=rounded(d.temp_max_c)) for d in found]
         warnings = ["Nguồn MET Norway (Viện Khí tượng Na Uy), vì Open-Meteo không trả lời. Dự báo có thể thay đổi; "
                     "không phải cảnh báo thời tiết chính thức."]
         for d in found:
@@ -504,6 +507,10 @@ class OpenDataProvider:
         reason = f" ({source} chỉ dự báo {horizon} tới)" if min(missing) > date.today() + timedelta(days=horizon_days) else ""
         note = " Lịch hiện thời tiết cùng kỳ các năm trước để tham khảo, không phải dự báo." if typical else ""
         return typical, [f"Chưa có dự báo cho {dates}{reason}.{note}"]
+
+
+def rounded(value):
+    return round(value) if value is not None else None
 
 
 # Các từ của một chuỗi, viết thường.

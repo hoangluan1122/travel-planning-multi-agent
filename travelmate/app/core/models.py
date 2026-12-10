@@ -153,6 +153,9 @@ class PlaceResult(Model):
 class WeatherDay(Model):
     date: date
     weather_code: int
+    temp_min_c: int | None = None
+    temp_max_c: int | None = None
+    rain_chance: int | None = Field(default=None, ge=0, le=100)  # % (Open-Meteo); MET gives none
 
 
 class TypicalWeather(Model):
