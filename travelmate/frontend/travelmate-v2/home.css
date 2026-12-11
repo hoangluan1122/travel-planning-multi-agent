@@ -1,0 +1,534 @@
+/* Trang chủ (mẫu giao diện kiểu web du lịch quốc tế).
+   Chỉ áp cho <main id="home">: mọi selector đều bắt đầu bằng #home, nên không đụng các màn hình khác
+   (.tm-feature, .tm-quick-chips… cũng được dùng ở Giới thiệu, Khám phá).
+   Nạp sau cùng, dùng lại biến màu của theme.css (--teal là màu chủ đạo). */
+
+#home{
+  --h-radius:20px;
+  --h-shadow:0 1px 2px rgba(23,32,51,.06),0 8px 24px -12px rgba(11,63,71,.22);
+  --h-shadow-lg:0 2px 6px rgba(23,32,51,.06),0 28px 56px -24px rgba(11,63,71,.38);
+  --h-ease:cubic-bezier(.2,.7,.2,1);
+  overflow-x:clip;
+}
+#home :is(h1,h2,h3){color:var(--ink);text-wrap:balance}
+#home p{text-wrap:pretty}
+
+/* ---------- Hero tràn viền: ảnh phủ hết chiều ngang, header trong suốt đè lên (xem phần "Header trên trang chủ"),
+   chữ trắng lớn, thanh tìm kiếm dạng pill nhiều ô, chip kính mờ, dải tin cậy chữ trắng ở mép dưới ---------- */
+#home .hero{
+  position:relative;isolation:isolate;display:flex!important;flex-direction:column;justify-content:flex-end;
+  width:100%;max-width:none;margin:0;padding:0;gap:0;
+  min-height:clamp(640px,92vh,1000px);min-height:clamp(640px,92svh,1000px);
+  background:#0B2E35;color:#fff
+}
+#home .hero-photo{position:absolute;inset:0;z-index:0;min-height:0;height:auto;margin:0;border-radius:0;overflow:hidden;background:#0B2E35;box-shadow:none}
+/* Ảnh 1000×667 gốc được phóng sẵn lên 1920×1280 (Lanczos + làm nét nhẹ) cho màn rộng; khung chọn giữ dừa, đường chân trời và lều cỏ. */
+#home .hero-photo>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:56% 46%;border-radius:0;
+  transform:scale(1.02);transition:transform 1.6s var(--h-ease)}
+#home .hero:hover .hero-photo>img{transform:scale(1.035)}
+/* Phủ tối: dải trên cho header, trái cho tiêu đề, đáy đậm cho thanh tìm kiếm + dải tin cậy (ảnh gốc trời và cát rất sáng) */
+#home .hero-photo::after{
+  content:'';position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:
+    linear-gradient(180deg,rgba(4,20,26,.55) 0,rgba(4,20,26,.18) 150px,rgba(4,20,26,0) 260px),
+    linear-gradient(90deg,rgba(4,20,26,.62) 0%,rgba(4,20,26,.30) 42%,rgba(4,20,26,0) 72%),
+    linear-gradient(180deg,rgba(4,20,26,0) 34%,rgba(4,20,26,.38) 58%,rgba(4,20,26,.80) 100%)
+}
+#home .hero-inner{
+  /* Lề trái trùng logo trong header (theme.css: padding max(32px, (100vw - 1240px)/2 + 32px)) */
+  position:relative;z-index:2;width:100%;max-width:1304px;margin:0 auto;padding:150px 32px 0
+}
+#home .hero-copy{position:static;z-index:2;align-self:auto;justify-self:auto;text-align:left;color:#fff;max-width:980px;padding:0}
+#home .hero-copy .eyebrow{
+  display:inline-flex;align-items:center;gap:8px;margin:0 0 22px;padding:0;border:0;background:none;border-radius:0;
+  backdrop-filter:none;-webkit-backdrop-filter:none;font-size:13px;font-weight:600;letter-spacing:.18em;color:rgba(255,255,255,.88)
+}
+#home .hero-copy .eyebrow .tm-i{width:16px;height:16px;color:#8FE3DA}
+#home .hero h1{
+  margin:0;font-size:clamp(46px,7.4vw,108px);line-height:1.02;letter-spacing:-.045em;font-weight:600;color:#fff;
+  text-shadow:0 2px 30px rgba(0,0,0,.22)
+}
+#home .hero h1 em{font-style:normal;color:#8FE3DA}
+#home .hero-copy p{margin:22px 0 0;max-width:560px;font-size:clamp(17px,1.4vw,20px);line-height:1.5;color:rgba(255,255,255,.88);text-shadow:0 1px 12px rgba(0,0,0,.25)}
+
+/* Các lớp hero, xa → gần: ảnh, quầng nắng, ánh nước ở đường chân trời, hạt sáng xa, hạt sáng gần, sóng/cát tiền cảnh.
+   Tất cả nằm dưới khối chữ (z-index 1 < 2), không blur, hạt sáng bị che mờ dần ở nửa trái nơi có tiêu đề. */
+#home .hero-layer{position:absolute;z-index:1;pointer-events:none;display:block}
+#home .hero-glow{inset:-10%;background:radial-gradient(30% 28% at 74% 22%,rgba(255,240,214,.30),transparent 70%)}
+#home .hero-sea{left:30%;right:-4%;top:50%;height:10%;opacity:.5;
+  background:repeating-linear-gradient(180deg,rgba(255,255,255,.5) 0 1px,transparent 1px 9px);
+  -webkit-mask-image:radial-gradient(50% 60% at 55% 50%,#000,transparent 80%);mask-image:radial-gradient(50% 60% at 55% 50%,#000,transparent 80%)}
+#home .hero-dust{inset:-8%;
+  -webkit-mask-image:linear-gradient(90deg,transparent 0 40%,#000 66%);mask-image:linear-gradient(90deg,transparent 0 40%,#000 66%)}
+#home .hero-dust.far{opacity:.5;background:
+  radial-gradient(circle at 52% 18%,#fff 0 1.5px,transparent 2px),radial-gradient(circle at 64% 36%,#fff 0 1.2px,transparent 2px),
+  radial-gradient(circle at 78% 14%,#fff 0 1.6px,transparent 2.2px),radial-gradient(circle at 88% 42%,#fff 0 1.2px,transparent 2px),
+  radial-gradient(circle at 71% 58%,#fff 0 1.4px,transparent 2px),radial-gradient(circle at 94% 24%,#fff 0 1.3px,transparent 2px),
+  radial-gradient(circle at 58% 66%,#fff 0 1.1px,transparent 1.8px),radial-gradient(circle at 83% 70%,#fff 0 1.4px,transparent 2px)}
+#home .hero-dust.near{opacity:.65;background:
+  radial-gradient(circle at 60% 28%,rgba(255,244,220,.9) 0 2.5px,rgba(255,244,220,.25) 4px,transparent 7px),
+  radial-gradient(circle at 82% 52%,rgba(255,244,220,.9) 0 3px,rgba(255,244,220,.25) 5px,transparent 8px),
+  radial-gradient(circle at 92% 16%,rgba(255,244,220,.8) 0 2px,rgba(255,244,220,.2) 4px,transparent 6px),
+  radial-gradient(circle at 70% 74%,rgba(255,244,220,.8) 0 2.5px,rgba(255,244,220,.2) 4px,transparent 7px)}
+#home .hero-shore{left:-6%;right:-6%;bottom:-4%;height:26%;opacity:.55}
+#home .hero-shore svg{display:block;width:100%;height:100%}
+
+/* Thanh tìm kiếm dạng pill nhiều ô (kiểu Airbnb): ô ngăn bởi vạch mảnh, ô đang chọn nổi lên nền trắng */
+#home .tm-hero-search{
+  position:relative;z-index:3;width:100%;max-width:1080px;margin:40px 0 0;justify-self:auto;
+  background:none;border:0;border-radius:0;padding:0;box-shadow:none
+}
+#home .tm-quick{
+  display:flex;align-items:center;gap:0;max-width:none;margin:0;padding:8px;
+  background:#fff;border:1px solid rgba(255,255,255,.6);border-radius:999px;
+  box-shadow:0 2px 4px rgba(0,0,0,.08),0 24px 60px -18px rgba(0,0,0,.55);
+  transition:background .25s,box-shadow .35s var(--h-ease)
+}
+#home .tm-quick:focus-within{outline:0;background:#EEF1F3}
+#home .tm-quick-field{
+  position:relative;flex:1 1 0;min-width:0;display:flex;align-items:center;gap:12px;padding:10px 22px;min-height:62px;
+  border-radius:999px;cursor:text;background:transparent;border:0;transition:background .2s,box-shadow .25s var(--h-ease)
+}
+#home .tm-qf-dest{flex:1.5 1 0}
+#home .tm-qf-people{flex:.85 1 0}
+/* Vạch ngăn mảnh giữa các ô; ẩn quanh ô đang hover/chọn */
+#home .tm-quick-field+.tm-quick-field::before{
+  content:'';position:absolute;left:0;top:50%;height:32px;margin-top:-16px;border-left:1px solid #DDE1E6;transition:opacity .2s
+}
+#home .tm-quick-field:is(:hover,:focus-within)::before,
+#home .tm-quick-field:is(:hover,:focus-within)+.tm-quick-field::before{opacity:0}
+#home .tm-quick-field:hover{background:#F1F3F5}
+#home .tm-quick:focus-within .tm-quick-field:hover{background:#E3E7EA}
+#home .tm-quick .tm-quick-field:focus-within{background:#fff;box-shadow:0 6px 22px rgba(10,30,40,.16),0 1px 3px rgba(10,30,40,.08)}
+#home .tm-quick-ico{flex:none;width:22px;height:22px;border-radius:0;display:grid;place-items:center;background:none;color:var(--teal)}
+#home .tm-quick-ico .tm-i{width:22px;height:22px}
+#home .tm-quick-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+#home .tm-quick-text small{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--ink)}
+#home .tm-quick input{
+  width:100%;min-width:0;padding:0;margin:0;border:0;background:transparent;font:inherit;font-size:15px;font-weight:500;line-height:1.4;text-align:left;
+  color:var(--ink);outline:none;text-overflow:ellipsis;color-scheme:light;-moz-appearance:textfield
+}
+#home .tm-quick input::placeholder{color:#6B7380;font-weight:400}
+#home .tm-quick input[type=date]{min-height:21px}
+#home .tm-quick input[type=date]::-webkit-calendar-picker-indicator{opacity:.45;cursor:pointer}
+@supports (-webkit-touch-callout:none){#home .tm-quick input[type=date]{-webkit-appearance:none;appearance:none;text-align:left;display:block}}
+#home .tm-quick input::-webkit-inner-spin-button,#home .tm-quick input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#home .tm-quick .button{
+  flex:none;display:inline-flex;align-items:center;gap:10px;justify-content:center;margin-left:6px;padding:0 28px;min-height:62px;
+  border-radius:999px;font-size:16px;font-weight:600;white-space:nowrap;
+  background:linear-gradient(135deg,#17A2A0,#0E7C7B 55%,#0B6B6A);color:#fff;
+  box-shadow:0 8px 20px -8px rgba(14,124,123,.75);transition:background .2s,transform .2s var(--h-ease),box-shadow .2s
+}
+#home .tm-quick .button:hover{background:linear-gradient(135deg,#139290,#0B6B6A);transform:translateY(-1px);box-shadow:0 12px 26px -10px rgba(14,124,123,.9)}
+#home .tm-quick .button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#home .tm-quick .button .tm-i{width:20px;height:20px}
+
+/* Dưới thanh tìm kiếm: chip kính mờ + link trò chuyện, chữ trắng trên ảnh */
+#home .tm-hero-search-foot{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;padding:18px 8px 0}
+#home .tm-hero-search .tm-quick-chips{margin:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:8px;font-size:14px;color:rgba(255,255,255,.8)}
+#home .tm-hero-search .tm-quick-chips>span{margin-right:2px;font-weight:600}
+#home .tm-hero-search .tm-quick-chips a{
+  padding:7px 16px;border-radius:999px;font-size:14px;font-weight:500;color:#fff;
+  background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.34);
+  backdrop-filter:blur(12px) saturate(1.3);-webkit-backdrop-filter:blur(12px) saturate(1.3);
+  transition:border-color .2s,color .2s,background .2s
+}
+#home .tm-hero-search .tm-quick-chips a:hover{border-color:#fff;background:#fff;color:var(--ink)}
+#home .tm-hero-search .quiet{display:inline-flex;align-items:center;gap:8px;margin:0;opacity:1;font-size:15px;font-weight:600;color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.3)}
+#home .tm-hero-search .quiet:hover{color:#8FE3DA}
+#home .tm-hero-search .quiet span{margin:0;transition:transform .2s var(--h-ease)}
+#home .tm-hero-search .quiet:hover span{transform:translateX(4px)}
+#home .tm-hero-search :is(a,input,button):focus-visible{outline:3px solid #8FE3DA;outline-offset:2px}
+#home .tm-quick input:focus-visible{outline:0}
+
+/* Dải tin cậy: hàng chữ trắng nhỏ, có vạch mảnh phía trên, nằm ở mép dưới hero */
+#home .tm-hero-trust{
+  list-style:none;margin:56px 0 0;padding:20px 0 26px;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:10px 36px;
+  border-top:1px solid rgba(255,255,255,.2);color:rgba(255,255,255,.86);font-size:14px;font-weight:500
+}
+#home .tm-hero-trust li{display:inline-flex;align-items:center;gap:8px}
+#home .tm-hero-trust .tm-i{color:#8FE3DA;width:18px;height:18px}
+
+/* ---------- Header trên trang chủ: trong suốt chữ trắng đè lên hero, cuộn xuống thì thành nền kính trắng chữ tối.
+   Chỉ bật khi home-motion.js gắn body.tm-home-hdr (chỉ gắn khi #home đang hiện). Không JS / màn khác: header giữ nguyên. ---------- */
+body.tm-home-hdr header{
+  position:fixed;top:0;left:0;right:0;background:transparent;border-bottom-color:transparent;box-shadow:none;
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+  transition:background .35s ease,border-color .35s ease,box-shadow .35s ease,backdrop-filter .35s ease
+}
+body.tm-home-hdr header :is(.brand,.brand .mark,nav a,.avatar,.menu-toggle){transition:color .3s ease,background .3s ease,border-color .3s ease}
+body.tm-home-hdr:not(.tm-home-solid) header:not(.menu-open) .brand{color:#fff}
+body.tm-home-hdr:not(.tm-home-solid) header:not(.menu-open) .brand .mark{background:rgba(255,255,255,.18);box-shadow:inset 0 0 0 1px rgba(255,255,255,.4)}
+body.tm-home-hdr:not(.tm-home-solid) header:not(.menu-open) .brand .dot{color:#FFB59E}
+body.tm-home-hdr:not(.tm-home-solid) header:not(.menu-open) nav a{color:rgba(255,255,255,.92);background:transparent}
+body.tm-home-hdr:not(.tm-home-solid) header:not(.menu-open) nav a:hover{color:#fff;background:rgba(255,255,255,.16)}
+body.tm-home-hdr:not(.tm-home-solid) header:not(.menu-open) .avatar.tm-login{background:#fff;color:var(--ink)}
+body.tm-home-hdr:not(.tm-home-solid) header:not(.menu-open) .avatar.tm-login:hover{background:#E8F6F5;color:var(--teal-900)}
+body.tm-home-hdr:not(.tm-home-solid) header:not(.menu-open) .avatar.tm-user{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4);color:#fff}
+body.tm-home-hdr:not(.tm-home-solid) header:not(.menu-open) .menu-toggle{color:#fff}
+body.tm-home-hdr:not(.tm-home-solid) header:not(.menu-open) :is(a,button):focus-visible{outline:2px solid #fff;outline-offset:3px}
+body.tm-home-hdr.tm-home-solid header,body.tm-home-hdr header.menu-open{
+  background:rgba(255,255,255,.9);border-bottom-color:var(--line);box-shadow:0 6px 24px -14px rgba(16,24,40,.25);
+  backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px)
+}
+/* Dải trạng thái kết nối (#api-health do integration.js ghi): thu thành pill kính mờ nhỏ đè trên hero, dưới header.
+   Giữ nguyên nội dung và phần cấu hình token (chế độ ?dev). */
+body.tm-home-hdr .api-banner{
+  position:absolute;z-index:25;top:84px;left:50%;transform:translateX(-50%);
+  width:max-content;max-width:calc(100% - 32px);padding:6px 16px;border:1px solid rgba(255,255,255,.3);border-radius:999px;
+  background:rgba(6,26,32,.42);backdrop-filter:blur(12px) saturate(1.3);-webkit-backdrop-filter:blur(12px) saturate(1.3);
+  color:#fff;font-size:12.5px;line-height:1.45;text-align:center;box-shadow:0 8px 24px -12px rgba(0,0,0,.5)
+}
+body.tm-home-hdr .api-banner #api-health::before{
+  content:'';display:inline-block;width:7px;height:7px;margin:0 8px 1px 0;border-radius:50%;background:#FFC46B;box-shadow:0 0 0 3px rgba(255,196,107,.25);vertical-align:middle
+}
+body.tm-home-hdr .api-banner:has(details:not([hidden])){border-radius:18px}
+body.tm-home-hdr .api-banner :is(summary,label,small){color:rgba(255,255,255,.9)}
+body.tm-home-hdr .api-banner input{color:var(--ink)}
+
+/* ---------- Tiêu đề khu vực: tiêu đề đậm, dòng phụ mờ ---------- */
+#home .tm-section{max-width:1280px;margin:0 auto;padding:88px 24px 24px;background:transparent;border:0}
+#home .tm-section-soft{padding-top:72px}
+#home .tm-section>.eyebrow,#home .intro>.eyebrow,#home .editorial .eyebrow{color:var(--teal-700);font-size:13px;letter-spacing:.14em}
+#home .tm-section>h2,#home .intro h2,#home .editorial h2,#home .tm-cta h2{
+  font-size:clamp(30px,3.6vw,44px);line-height:1.12;letter-spacing:-.03em;font-weight:600;margin:10px 0 32px
+}
+#home .tm-section>h2 span,#home .intro h2 span{color:#8A93A3}
+
+/* ---------- Thẻ điểm đến: "ảnh" vẽ bằng CSS (trời, mặt trời, đồi) + chữ bên dưới ---------- */
+#home .tm-dest-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
+#home .tm-dest{
+  --sky1:#7FD3CF;--sky2:#0E7C7B;--hill1:#0B5D63;--hill2:#0B3F47;--sun:#FFE2B8;
+  position:relative;display:flex;flex-direction:column;justify-content:flex-start;min-height:0;padding:0;border-radius:var(--h-radius);overflow:visible;
+  background:var(--paper);color:var(--ink);border:1px solid var(--line);box-shadow:var(--h-shadow);
+  transition:transform .3s var(--h-ease),box-shadow .3s var(--h-ease)
+}
+/* Tranh tách 11 lớp, xa → gần: trời, mặt trời, mây, núi xa, chim, đồi/phố giữa, sương, địa danh (.lm, vì .mark đã là class logo toàn cục), mặt nước (có bóng phản chiếu),
+   cây cối, tiền cảnh. Mỗi cảnh vẽ SVG ngay trong index.html (không ảnh ngoài).
+   --d: độ lệch (px) khi nghiêng thẻ, lớp càng gần càng lớn. --z: tầng translateZ khi đang nghiêng (chỉ máy tính có chuột).
+   Mỗi lớp rộng hơn khung 14% mỗi phía (viewBox -56 -42 512 384 ứng với vùng nhìn thấy 0..400 x 0..300) nên lệch tối đa không lộ mép. */
+#home .tm-dest-art{
+  position:relative;display:block;flex:none;aspect-ratio:4/3;order:-1;overflow:hidden;isolation:isolate;
+  border-radius:calc(var(--h-radius) - 1px) calc(var(--h-radius) - 1px) 0 0;background:var(--sky2)
+}
+#home .tm-dest-art .l{
+  position:absolute;inset:-14%;display:block;pointer-events:none;transform-origin:center 78%;
+  /* Hover (không cần JS): lớp gần phóng to hơn lớp xa, như máy quay tiến vào cảnh */
+  transform:scale(calc(1 + var(--hz,0) * var(--d) * .004));
+  transition:transform .6s var(--h-ease)
+}
+#home .tm-dest-art .l>svg{display:block;width:100%;height:100%;overflow:visible}
+#home .tm-dest-art .sky{--d:1;--z:-60;background:linear-gradient(180deg,var(--sky1) 10%,var(--sky2) 70%)}
+#home .tm-dest-art .sun{--d:2;--z:-50}
+#home .tm-dest-art .cloud{--d:3;--z:-40}
+#home .tm-dest-art .far{--d:5;--z:-30}
+#home .tm-dest-art .bird{--d:6;--z:-25}
+#home .tm-dest-art .mid{--d:8;--z:-15}
+#home .tm-dest-art .mist{--d:9;--z:-10}
+#home .tm-dest-art .lm{--d:11;--z:0}
+#home .tm-dest-art .water{--d:13;--z:10}
+#home .tm-dest-art .tree{--d:16;--z:25}
+#home .tm-dest-art .fg{--d:22;--z:45}
+/* Lấp lánh mặt nước: một dải sọc sáng mờ, chỉ đổi transform/opacity */
+#home .tm-dest-art .shine{
+  position:absolute;left:8%;right:8%;height:22%;opacity:.5;
+  background:repeating-linear-gradient(180deg,rgba(255,255,255,.55) 0 1px,transparent 1px 7px);
+  -webkit-mask-image:radial-gradient(60% 70% at 50% 30%,#000,transparent 75%);mask-image:radial-gradient(60% 70% at 50% 30%,#000,transparent 75%)
+}
+#home .tm-dest:hover{transform:translateY(-4px);box-shadow:var(--h-shadow-lg)}
+#home .tm-dest:hover .tm-dest-art{--hz:1}
+#home .tm-dest::after{
+  content:'↗';position:absolute;top:14px;right:14px;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(255,255,255,.92);color:var(--teal-700);font-size:16px;font-weight:600;box-shadow:0 4px 12px rgba(0,0,0,.12);
+  transition:background .2s,color .2s,transform .3s var(--h-ease)
+}
+#home .tm-dest:hover::after{background:var(--teal);color:#fff;transform:rotate(45deg)}
+#home .tm-dest::after{z-index:4}
+#home .tm-dest small{
+  position:absolute;z-index:4;top:14px;left:14px;padding:5px 11px;border-radius:999px;font-size:11px;font-weight:600;letter-spacing:.1em;opacity:1;
+  background:rgba(255,255,255,.92);color:var(--teal-900);box-shadow:0 4px 12px rgba(0,0,0,.1)
+}
+#home .tm-dest h3{margin:16px 18px 4px;font-size:21px;letter-spacing:-.02em;color:var(--ink)}
+#home .tm-dest p{margin:0 18px 18px;font-size:14px;line-height:1.5;color:var(--muted)}
+/* Mỗi nơi một bảng màu gần với cảnh thật, cùng một độ đậm để cả lưới hài hoà */
+#home .tm-dest.d1{--sky1:#F6C79B;--sky2:#D9805F;--hill1:#8A4B3A;--hill2:#5A2E26;--sun:#FFF1D6}  /* Hà Nội: chiều phố cổ */
+#home .tm-dest.d2{--sky1:#CFE6E2;--sky2:#8FBFB0;--hill1:#4F8A5B;--hill2:#2C5E3C;--sun:#FFFFFF}  /* Sa Pa: núi sương */
+#home .tm-dest.d3{--sky1:#F3D6B0;--sky2:#C98A6B;--hill1:#7A4A6E;--hill2:#4A2C4A;--sun:#FFE9C4}  /* Huế: hoàng hôn sông Hương */
+#home .tm-dest.d4{--sky1:#A9DCF2;--sky2:#3C8DBC;--hill1:#1F6FA0;--hill2:#0D3B66;--sun:#FFF6DA}  /* Đà Nẵng: biển xanh */
+#home .tm-dest.d5{--sky1:#FFD98A;--sky2:#E9A23B;--hill1:#B4651B;--hill2:#7A3F12;--sun:#FFF4D1}  /* Hội An: đèn lồng */
+#home .tm-dest.d6{--sky1:#D7E8D2;--sky2:#93B79A;--hill1:#4E7A58;--hill2:#2F4F3A;--sun:#FFFBEA}  /* Đà Lạt: đồi thông */
+#home .tm-dest.d7{--sky1:#9FE3DD;--sky2:#17A2A0;--hill1:#0B7A7F;--hill2:#0B5D63;--sun:#FFF3D0}  /* Nha Trang: vịnh */
+#home .tm-dest.d8{--sky1:#FFC2A8;--sky2:#F26B4F;--hill1:#A63A27;--hill2:#5E2418;--sun:#FFE8B0}  /* Phú Quốc: hoàng hôn */
+
+/* ---------- Thẻ tính năng ---------- */
+#home .tm-feature-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
+#home .tm-feature{
+  display:flex;flex-direction:column;gap:0;padding:28px 26px;border-radius:var(--h-radius);background:var(--paper);
+  border:1px solid var(--line);box-shadow:var(--h-shadow);transition:transform .3s var(--h-ease),box-shadow .3s var(--h-ease),border-color .3s
+}
+#home .tm-feature:hover{transform:translateY(-4px);border-color:var(--teal-100);box-shadow:var(--h-shadow-lg)}
+#home .tm-feature-ico{width:52px;height:52px;border-radius:16px;background:var(--teal-50);color:var(--teal);transition:background .3s,color .3s}
+#home .tm-feature:hover .tm-feature-ico{background:var(--teal);color:#fff}
+#home .tm-feature h3{margin:20px 0 8px;font-size:19px;letter-spacing:-.01em}
+#home .tm-feature p{flex:1;font-size:15px;line-height:1.6;color:var(--muted)}
+#home .tm-feature b{margin-top:18px;font-size:15px;color:var(--teal-700)}
+
+/* ---------- Ba bước ---------- */
+#home .intro{margin:88px auto 0;max-width:1232px;width:calc(100% - 48px);padding:64px 56px;border-radius:28px;background:var(--sand-2)}
+#home .intro h2{margin-bottom:0}
+#home .intro-bottom{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.6fr);gap:48px;margin-top:28px;align-items:start}
+#home .intro-bottom>p{max-width:420px;font-size:17px;line-height:1.7;color:var(--ink-2)}
+#home .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;counter-reset:none}
+#home .steps>div{
+  display:flex;flex-direction:column;gap:14px;padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--paper);
+  box-shadow:var(--h-shadow);transition:transform .3s var(--h-ease)
+}
+#home .steps>div:hover{transform:translateY(-3px)}
+#home .steps b{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--teal);color:#fff;font-size:14px;font-weight:600}
+#home .steps span{font-size:15px;line-height:1.55;color:var(--ink-2)}
+
+/* ---------- Trợ lý AI ---------- */
+#home .editorial{max-width:1280px;margin:0 auto;padding:88px 24px;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:64px;align-items:center}
+#home .editorial img{width:100%;height:480px;object-fit:cover;border-radius:28px;box-shadow:var(--h-shadow-lg)}
+#home .editorial h2{margin:10px 0 16px}
+#home .editorial p{max-width:440px;margin:0 0 24px;font-size:17px;color:var(--ink-2)}
+#home .tm-ask-list{display:grid;gap:10px;max-width:480px;margin:0 0 28px}
+#home .tm-ask-list a{
+  display:flex;align-items:center;gap:12px;padding:14px 18px;border-radius:14px;background:var(--paper);border:1px solid var(--line);
+  color:var(--ink);font-size:15px;box-shadow:var(--h-shadow);transition:border-color .2s,transform .25s var(--h-ease),color .2s
+}
+#home .tm-ask-list a:hover{border-color:var(--teal);color:var(--teal-700);transform:translateX(4px)}
+#home .tm-ask-list a .tm-i{color:var(--teal);width:20px;height:20px}
+#home .editorial .button.dark,#home .tm-cta .button{gap:12px;padding:16px 26px;font-size:15px;border-radius:999px;transition:background .2s,transform .2s var(--h-ease),box-shadow .2s}
+#home .editorial .button.dark{background:var(--teal);color:#fff}
+#home .editorial .button.dark:hover{background:var(--teal-700);box-shadow:0 10px 22px -10px rgba(14,124,123,.7)}
+
+/* ---------- Kêu gọi cuối trang ---------- */
+#home .tm-cta{
+  position:relative;overflow:hidden;isolation:isolate;max-width:1232px;width:calc(100% - 48px);margin:0 auto 88px;padding:72px 32px;
+  border-radius:28px;text-align:center;color:#fff;background:linear-gradient(135deg,#17A2A0 0%,#0E7C7B 40%,#0B3F47 100%)
+}
+#home .tm-cta::before,#home .tm-cta::after{content:'';position:absolute;z-index:-1;border-radius:50%;background:rgba(255,255,255,.08)}
+#home .tm-cta::before{width:420px;height:420px;top:-200px;right:-120px}
+#home .tm-cta::after{width:300px;height:300px;bottom:-170px;left:-80px}
+#home .tm-cta h2{color:#fff;margin-bottom:12px}
+#home .tm-cta p{margin:0 auto 28px;max-width:520px;font-size:17px;color:rgba(255,255,255,.88)}
+#home .tm-cta .button:hover{transform:translateY(-2px)}
+
+/* ---------- Màn vừa: pill chật hơn, nút tìm thu thành nút tròn chỉ còn icon (chữ vẫn đọc được cho trình đọc màn hình) ---------- */
+@media (min-width:881px) and (max-width:1180px){
+  #home .tm-quick-field{padding:10px 16px;gap:10px}
+  #home .tm-qf-date .tm-quick-ico,#home .tm-qf-people .tm-quick-ico{display:none}
+  #home .tm-quick .button{width:62px;padding:0}
+  #home .tm-quick .button>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+}
+/* ---------- Máy tính bảng ---------- */
+@media (max-width:1100px){
+  #home .tm-dest-grid,#home .tm-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #home .intro-bottom{grid-template-columns:minmax(0,1fr)}
+  #home .editorial{gap:40px}
+}
+@media (max-width:880px){
+  #home .hero{min-height:0}
+  #home .hero-photo>img{object-position:40% 50%}
+  #home .hero-photo::after{background:
+    linear-gradient(180deg,rgba(4,20,26,.55) 0,rgba(4,20,26,.25) 120px,rgba(4,20,26,.30) 40%,rgba(4,20,26,.62) 70%,rgba(4,20,26,.86) 100%)}
+  #home .hero-inner{padding:132px 20px 0}
+  /* Pill tách thành thẻ trắng lưới 2 cột (kiểu app): điểm đến cả hàng, ngày đi | ngày về, số người, nút tìm cả hàng */
+  #home .tm-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;padding:8px;border-radius:24px}
+  #home .tm-quick-field{min-height:58px;padding:9px 14px;border-radius:16px}
+  #home .tm-qf-dest,#home .tm-qf-people{grid-column:1/-1}
+  #home .tm-quick-field+.tm-quick-field::before{left:14px;right:14px;top:0;height:0;margin:0;border-left:0;border-top:1px solid #E6E9ED}
+  #home .tm-qf-dest+.tm-qf-date::before{right:calc(14px - 100%)}  /* vạch dưới ô điểm đến chạy hết 2 cột ngày */
+  #home .tm-qf-date+.tm-qf-date::before{left:0;right:auto;top:50%;height:30px;margin-top:-15px;border-top:0;border-left:1px solid #E6E9ED}
+  #home .tm-quick .button{grid-column:1/-1;margin:6px 0 0;min-height:54px;border-radius:16px;width:100%}
+  #home .tm-hero-trust{margin-top:36px}
+  #home .tm-section{padding:64px 20px 8px}
+  #home .intro{margin-top:64px;width:calc(100% - 24px);padding:44px 24px}
+  #home .steps{grid-template-columns:minmax(0,1fr)}
+  #home .steps>div{flex-direction:row;align-items:center}
+  #home .steps b{flex:none}
+  #home .editorial{grid-template-columns:minmax(0,1fr);padding:64px 20px}
+  #home .editorial img{height:300px;border-radius:22px}
+  #home .tm-cta{width:calc(100% - 24px);margin-bottom:56px;padding:52px 22px;border-radius:24px}
+}
+/* ---------- Điện thoại ---------- */
+@media (max-width:600px){
+  #home .hero-inner{padding:128px 16px 0}
+  #home .hero-copy .eyebrow{font-size:11px;letter-spacing:.16em;margin-bottom:14px}
+  #home .hero h1{font-size:clamp(36px,10.4vw,54px);letter-spacing:-.04em;line-height:1.04}
+  #home .hero-copy p{margin-top:14px;font-size:16px}
+  #home .tm-hero-search{margin-top:26px}
+  #home .tm-quick-field{gap:10px;padding:8px 12px}
+  #home .tm-quick-ico,#home .tm-quick-ico .tm-i{width:20px;height:20px}
+  #home .tm-quick input{font-size:16px}  /* 16px: iOS không tự phóng to khi chạm */
+  /* Ô ngày (nửa hàng) hẹp: bỏ icon đầu ô (input đã có icon lịch riêng), thu padding để đủ chỗ 'mm/dd/yyyy' + icon lịch */
+  #home .tm-qf-date{padding:8px 10px 8px 12px}
+  #home .tm-qf-date .tm-quick-ico{display:none}
+  #home .tm-quick input[type=date]::-webkit-calendar-picker-indicator{margin:0 0 0 4px;padding:0;flex:none}
+  #home .tm-hero-search-foot{flex-direction:column;align-items:flex-start;padding:16px 2px 0}
+  #home .tm-hero-search .tm-quick-chips a{padding:6px 13px}
+  #home .tm-hero-trust{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px;margin-top:28px;padding:18px 0 24px;font-size:13px}
+  #home .tm-hero-trust li{align-items:flex-start}
+  body.tm-home-hdr .api-banner{top:74px;font-size:12px;padding:5px 12px;border-radius:16px;width:auto;left:16px;right:16px;max-width:none;transform:none}
+  #home .tm-dest-grid{gap:14px}
+  #home .tm-dest h3{margin:12px 12px 2px;font-size:17px}
+  #home .tm-dest p{margin:0 12px 14px;font-size:13px}
+  #home .tm-dest small{top:10px;left:10px;font-size:10px;padding:4px 8px}
+  #home .tm-dest::after{top:10px;right:10px;width:30px;height:30px;font-size:14px}
+  #home .tm-feature-grid{grid-template-columns:minmax(0,1fr);gap:14px}
+  #home .tm-feature{padding:22px}
+  #home .tm-cta-actions{display:flex;flex-direction:column;align-items:stretch;gap:10px}
+  #home .tm-cta .button{justify-content:center}
+}
+@media (max-width:360px){
+  #home .tm-dest-grid{grid-template-columns:minmax(0,1fr)}
+}
+
+/* =====================================================================================================
+   3D + chuyển động (lớp phủ). Phần CSS thuần (vào trang, ánh sáng trôi, hover/nhấn) chạy không cần JS;
+   phần theo chuột/cuộn chỉ bật khi home-motion.js thêm class: .tm-motion, .tm-tilt, .tm-parallax.
+   Chỉ animate transform/opacity. Tắt hết khi người dùng bật giảm chuyển động (cuối file).
+   ===================================================================================================== */
+
+/* Hero: vào trang mượt (chữ trồi lên lần lượt, ảnh thu nhẹ về). Nội dung luôn hiện đủ khi animation kết thúc. */
+@keyframes tm-home-rise{from{opacity:0;transform:translate3d(0,18px,0)}to{opacity:1;transform:none}}
+@keyframes tm-home-settle{from{transform:scale(1.09)}to{transform:scale(1.02)}}
+@keyframes tm-home-drift{
+  0%{transform:translate3d(-6%,-3%,0) rotate(0deg)}
+  50%{transform:translate3d(5%,2%,0) rotate(4deg)}
+  100%{transform:translate3d(-6%,-3%,0) rotate(0deg)}
+}
+@keyframes tm-home-nudge{0%,100%{transform:none}40%{transform:translate3d(0,-3px,0) scale(1.08)}}
+#home .hero-copy>*{animation:tm-home-rise .8s var(--h-ease) backwards}
+#home .hero-copy>h1{animation-delay:.08s}
+#home .hero-copy>p{animation-delay:.16s}
+#home .tm-hero-search{animation:tm-home-rise .8s var(--h-ease) .24s backwards}
+#home .tm-hero-trust{animation:tm-home-rise .8s var(--h-ease) .36s backwards}
+#home .hero-photo>img{animation:tm-home-settle 1.8s var(--h-ease) backwards}
+
+/* Ánh sáng nắng trôi rất chậm trên ảnh (dưới lớp chữ, trên lớp phủ tối) */
+#home .hero-photo::before{
+  content:'';position:absolute;z-index:1;inset:-20%;pointer-events:none;
+  background:
+    radial-gradient(38% 30% at 72% 22%,rgba(255,236,204,.30),transparent 70%),
+    radial-gradient(30% 22% at 30% 70%,rgba(143,227,218,.14),transparent 70%);
+  animation:tm-home-drift 26s ease-in-out infinite;will-change:transform
+}
+#home .hero-photo.is-off::before{animation-play-state:paused}
+
+/* Thanh tìm kiếm: nổi lên khi đang nhập, biểu tượng ghim nhún nhẹ, nút có phản hồi nhấn */
+#home .tm-hero-search{transition:transform .35s var(--h-ease)}
+#home .tm-hero-search:focus-within{transform:translateY(-2px)}
+#home .tm-quick:focus-within{box-shadow:0 2px 4px rgba(0,0,0,.08),0 32px 70px -18px rgba(0,0,0,.6)}
+#home .tm-quick-ico{transition:transform .3s var(--h-ease),color .2s}
+#home .tm-quick-field:focus-within .tm-quick-ico{animation:tm-home-nudge .5s var(--h-ease);color:var(--teal-700)}
+#home .tm-quick .button .tm-i{transition:transform .3s var(--h-ease)}
+#home .tm-quick .button:hover .tm-i{transform:rotate(-12deg) scale(1.1)}
+#home .tm-quick .button:active,#home .editorial .button.dark:active,#home .tm-cta .button:active{transform:scale(.97);transition-duration:.08s}
+#home .tm-hero-search .tm-quick-chips a{transition:border-color .2s,color .2s,background .2s,transform .25s var(--h-ease)}
+#home .tm-hero-search .tm-quick-chips a:hover{transform:translateY(-2px)}
+#home .tm-hero-search .tm-quick-chips a:active{transform:scale(.95);transition-duration:.08s}
+#home .tm-dest:active,#home .tm-feature:active,#home .tm-ask-list a:active{scale:.985}
+#home .tm-dest,#home .tm-feature,#home .tm-ask-list a{transition-property:transform,box-shadow,border-color,color,scale}
+
+/* Hiện dần khi cuộn tới: chỉ ẩn khi JS đã gắn .tm-reveal (không JS = hiện đủ ngay).
+   Dùng thuộc tính translate riêng để không đè transform của hover/tilt. */
+#home.tm-motion .tm-reveal{
+  opacity:0;translate:0 28px;
+  transition:opacity .7s var(--h-ease) var(--rd,0ms),translate .85s var(--h-ease) var(--rd,0ms)!important
+}
+#home.tm-motion .tm-reveal.is-in{opacity:1;translate:0 0}
+
+/* Hero theo chuột + cuộn (JS chỉ bật trên máy tính có chuột, rộng > 880px).
+   Mỗi lớp có --k: hệ số chiều sâu; lệch = k × (vị trí chuột) và trôi theo cuộn = k × --sy. Lớp gần lệch nhiều hơn.
+   Chữ tiêu đề + thanh tìm kiếm KHÔNG lệch theo chuột, không đổi opacity (giữ nét chữ); chữ chỉ trôi lên vài px nguyên khi cuộn. */
+#home .hero.tm-parallax .hero-photo>img{--k:1;scale:1.1}
+#home .hero-glow{--k:1.6}
+#home .hero-sea{--k:2.2}
+#home .hero-dust.far{--k:3}
+#home .hero-dust.near{--k:5.5}
+#home .hero-shore{--k:7}
+#home .hero.tm-parallax :is(.hero-photo>img,.hero-layer){
+  translate:calc(var(--hx,0) * var(--k) * -6px) calc(var(--hy,0) * var(--k) * -3.5px + var(--sy,0) * var(--k) * 1px);will-change:translate
+}
+#home .hero.tm-parallax .hero-photo>img{translate:calc(var(--hx,0) * -8px) calc(var(--hy,0) * -5px + var(--sy,0) * 1.2px)}
+#home .hero.tm-parallax .hero-copy{translate:0 var(--copy-y,0px)}
+
+/* Hoạt cảnh nền (trôi rất chậm). Mặc định dừng; chỉ chạy khi phần tử đang trong màn hình (JS gắn .is-live / bỏ .is-off). */
+@keyframes tm-home-float{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(-14px,-18px,0)}}
+@keyframes tm-home-cloud{from{transform:translate3d(-26px,0,0)}to{transform:translate3d(26px,0,0)}}
+@keyframes tm-home-bird{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(10px,-6px,0)}}
+@keyframes tm-home-shine{0%,100%{opacity:.25;transform:translate3d(-8px,0,0)}50%{opacity:.7;transform:translate3d(8px,0,0)}}
+@keyframes tm-home-mist{from{transform:translate3d(-18px,0,0)}to{transform:translate3d(18px,0,0)}}
+#home .hero-dust.far{animation:tm-home-float 18s ease-in-out infinite}
+#home .hero-dust.near{animation:tm-home-float 12s ease-in-out -4s infinite reverse}
+#home .hero-sea{animation:tm-home-shine 7s ease-in-out infinite}
+#home .hero-photo.is-off .hero-layer{animation-play-state:paused}
+#home .tm-dest-art .cloud>svg{animation:tm-home-cloud 22s ease-in-out infinite alternate}
+#home .tm-dest-art .mist>svg{animation:tm-home-mist 16s ease-in-out infinite alternate}
+#home .tm-dest-art .bird>svg{animation:tm-home-bird 6s ease-in-out infinite}
+#home .tm-dest-art .shine{animation:tm-home-shine 5s ease-in-out infinite}
+#home .tm-dest-art :is(.cloud>svg,.mist>svg,.bird>svg,.shine){animation-play-state:paused}
+#home .tm-dest.is-live .tm-dest-art :is(.cloud>svg,.mist>svg,.bird>svg,.shine){animation-play-state:running}
+
+/* Thẻ nghiêng 3D theo chuột */
+#home.tm-tilt .tm-dest{
+  --rx:0deg;--ry:0deg;
+  transform-style:preserve-3d;transform:perspective(1000px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition:transform .6s var(--h-ease),box-shadow .3s var(--h-ease),scale .2s
+}
+#home.tm-tilt .tm-dest:hover{transform:perspective(1000px) rotateX(var(--rx)) rotateY(var(--ry)) translate3d(0,-6px,0)}
+#home.tm-tilt .tm-dest.is-tilting{transition:transform .12s linear,box-shadow .3s var(--h-ease),scale .2s}
+#home.tm-tilt .tm-dest small{transform:translateZ(18px)}
+#home.tm-tilt .tm-dest::after{transform:translateZ(24px)}
+#home.tm-tilt .tm-dest:hover::after{transform:translateZ(24px) rotate(45deg)}
+#home.tm-tilt .tm-dest h3,#home.tm-tilt .tm-dest p{transform:translateZ(12px)}
+/* Tranh: lớp lệch ngược hướng chuột theo --d. Khi đang nghiêng, các lớp còn tách tầng translateZ trong phối cảnh riêng của tranh
+   (scale bù lại để kích thước tĩnh không đổi) nên lớp gần trượt nhanh hơn nữa. Hết nghiêng thì về transform 2D,
+   trình duyệt không phải giữ ~90 lớp 3D thường trực. */
+#home.tm-tilt .tm-dest-art{perspective:600px}
+#home.tm-tilt .tm-dest-art .l{
+  transform:translate(calc(var(--px,0) * var(--d) * -1px),calc(var(--py,0) * var(--d) * -.6px)) scale(calc(1 + var(--hz,0) * var(--d) * .004))
+}
+#home.tm-tilt .tm-dest.is-tilting .tm-dest-art .l{
+  transform:translate3d(calc(var(--px,0) * var(--d) * -1px),calc(var(--py,0) * var(--d) * -.6px),calc(var(--z) * 1px))
+    scale(calc((1 - var(--z) / 600) * (1 + var(--hz,0) * var(--d) * .004)));
+  transition:transform .12s linear
+}
+/* Bóng đổ động: nằm sau mặt thẻ (translateZ âm), lệch ngược hướng nghiêng */
+#home .tm-dest-shadow{
+  position:absolute;left:10%;right:10%;bottom:-2%;height:45%;border-radius:50%;pointer-events:none;
+  background:rgba(11,63,71,.42);filter:blur(22px);opacity:0;
+  transform:translate3d(calc(var(--px,0) * -18px),calc(var(--py,0) * -10px + 18px),-60px);
+  transition:opacity .4s var(--h-ease),transform .12s linear
+}
+#home .tm-dest.is-tilting .tm-dest-shadow{opacity:1}
+/* Ánh sáng lướt: một đốm sáng to trượt theo con trỏ (chỉ transform/opacity) */
+#home .tm-dest-glare{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;transform:translateZ(1px);opacity:0;transition:opacity .4s var(--h-ease)}
+#home .tm-dest-glare::before{
+  content:'';position:absolute;left:-50%;top:-50%;width:200%;height:200%;
+  background:radial-gradient(circle at center,rgba(255,255,255,.38) 0,rgba(255,255,255,.10) 22%,transparent 45%);
+  transform:translate3d(calc(var(--px,0) * 25%),calc(var(--py,0) * 25%),0)
+}
+#home .tm-dest.is-tilting .tm-dest-glare{opacity:1}
+
+/* Điện thoại / màn cảm ứng: bớt lớp chuyển động. Không nghiêng, không parallax chuột (JS không bật);
+   chỉ giữ mây và sương trôi khi thẻ trong màn hình, tắt chim, lấp lánh nước, hạt sáng và quầng nắng trôi ở hero. */
+@media (hover:none),(pointer:coarse),(max-width:880px){
+  #home .tm-dest-art :is(.bird>svg,.shine),#home .hero-layer,#home .hero-photo::before{animation:none}
+  #home .hero-dust.near{display:none}
+}
+
+/* Giảm chuyển động: tắt animation, dịch chuyển; giữ đổi màu cho phản hồi hover/focus */
+@media (prefers-reduced-motion:reduce){
+  #home *,#home *::before,#home *::after{animation:none!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+  #home .hero-photo::before{display:none}
+  #home .tm-dest-art .l{transform:none!important}
+  #home .hero:hover .hero-photo>img,#home .tm-dest:hover,#home .tm-feature:hover,#home .steps>div:hover,#home .tm-ask-list a:hover,
+  #home .tm-hero-search:focus-within,#home .tm-hero-search .tm-quick-chips a:hover,#home .tm-quick .button:hover,#home .tm-cta .button:hover,
+  #home .tm-quick .button:hover .tm-i,#home .tm-hero-search .quiet:hover span{transform:none}
+  #home .tm-dest:hover .tm-dest-art{--hz:0}
+  #home .hero-photo>img{transform:scale(1.02)}
+  body.tm-home-hdr header,body.tm-home-hdr header *{transition-duration:.01ms!important}
+}

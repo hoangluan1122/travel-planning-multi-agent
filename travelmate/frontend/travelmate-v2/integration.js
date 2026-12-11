@@ -269,6 +269,18 @@
     if(el.start.value<today){el.start.value=plus(1);el.end.value=plus(2)}
     const wanted=(params.get('destination')||'').trim().slice(0,200);
     if(wanted)el.destination.value=wanted;
+    // Từ thanh tìm kiếm trang chủ: ?start=&end=&people= (không bắt buộc). Chỉ điền khi hợp lệ: ngày thật dạng YYYY-MM-DD,
+    // không trước hôm nay, ngày về không trước ngày đi và cách tối đa 13 ngày (như kiểm tra khi gửi), số người nguyên 1–50.
+    // Giá trị sai bị bỏ qua, form giữ giá trị sẵn có.
+    const day=v=>{v=(params.get(v)||'').trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(v))return '';const t=new Date(v+'T00:00:00Z');return !isNaN(t)&&t.toISOString().slice(0,10)===v&&v>=today?v:''};
+    const span=(a,b)=>(new Date(b)-new Date(a))/86400000;
+    const qStart=day('start'),qEnd=day('end');
+    if(qStart&&qEnd){if(span(qStart,qEnd)>=0&&span(qStart,qEnd)<=13){el.start.value=qStart;el.end.value=qEnd}}
+    else if(qStart){el.start.value=qStart;if(!(el.end.value>=qStart&&span(qStart,el.end.value)<=13)){const n=new Date(qStart+'T00:00:00Z');n.setUTCDate(n.getUTCDate()+1);el.end.value=n.toISOString().slice(0,10)}}
+    else if(qEnd&&span(el.start.value,qEnd)>=0&&span(el.start.value,qEnd)<=13)el.end.value=qEnd;
+    if(el.start.value)el.end.min=el.start.value;
+    const qPeople=(params.get('people')||'').trim();
+    if(/^\d{1,2}$/.test(qPeople)&&+qPeople>=1&&+qPeople<=50)el.people.value=String(+qPeople);
     const hint=form.querySelector('#tm-budget-hint');
     const showBudget=()=>{const v=Number(el.budget.value),n=Number(el.people.value);if(hint)hint.textContent=v>0?`${money(v)}${n>1?` · khoảng ${money(Math.round(v/n))}/người`:''}`:''};
     el.budget.addEventListener('input',showBudget);el.people.addEventListener('input',showBudget);showBudget();

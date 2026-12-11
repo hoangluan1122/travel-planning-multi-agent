@@ -1,0 +1,454 @@
+/* Hệ thiết kế chung, nhân từ mẫu trang chủ đã duyệt (home.css) ra mọi màn hình còn lại.
+   Nạp SAU CÙNG. Mọi selector theo một trong ba phạm vi, nên trang chủ (#home) không bị đụng:
+     1. $S = :is(#connected-view,#expanded): nội dung các màn trong (integration.js/features.js/site.js/pages.js đều vẽ vào đây);
+     2. khung dùng chung: header khi KHÔNG ở trang chủ (body:not(.tm-home-hdr)), footer, toast, hộp thoại;
+     3. vài chỉnh nhỏ cho trang chủ chỉ vì tương phản (ghi rõ tại chỗ).
+   Ngôn ngữ thị giác giống trang chủ: teal #0E7C7B, bo góc lớn (thẻ 20px, khối lớn 28px, nút/chip tròn), đổ bóng mềm hai lớp,
+   Be Vietnam Pro 400/600, chữ tiêu đề nén nhẹ (-.03em), khoảng trắng thoáng, hover nhấc nhẹ, hiện dần khi cuộn (ui-motion.js).
+   Trang quản trị: không nhấc, không hiện dần; ưu tiên trạng thái rõ. */
+
+:root{
+  --ds-ease:cubic-bezier(.2,.7,.2,1);
+  --ds-shadow:0 1px 2px rgba(23,32,51,.06),0 8px 24px -12px rgba(11,63,71,.22);      /* = --h-shadow của trang chủ */
+  --ds-shadow-lg:0 2px 6px rgba(23,32,51,.06),0 28px 56px -24px rgba(11,63,71,.38);  /* = --h-shadow-lg */
+  --ds-ring:0 0 0 4px rgba(14,124,123,.16);
+  --ds-ring-err:0 0 0 4px rgba(161,42,42,.14);
+  --ds-r-card:20px; --ds-r-block:28px; --ds-r-ctl:14px;
+  --ds-ink-soft:#6F7A8C;   /* chữ phụ hai tông trong tiêu đề: 3.96:1 trên nền cát (chữ lớn cần 3:1) */
+}
+
+/* ============================== KHUNG DÙNG CHUNG ============================== */
+
+/* Header ở các trang khác: kính trắng giống trạng thái "đã cuộn" của header trang chủ (cùng nền, viền, bóng, độ mờ). */
+body:not(.tm-home-hdr) header{
+  background:rgba(255,255,255,.9);border-bottom:1px solid var(--line);
+  box-shadow:0 6px 24px -14px rgba(16,24,40,.25);
+  backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px)
+}
+header nav a{transition:background .2s,color .2s}
+header .avatar{transition:background .2s,color .2s,border-color .2s,box-shadow .2s}
+header .avatar.tm-user:hover{border-color:var(--teal-100);box-shadow:var(--ds-shadow)}
+/* Menu điện thoại: một tấm thẻ, mỗi mục là hàng bo tròn đủ cao để bấm (48px). */
+@media (max-width:880px){
+  header.menu-open nav{padding:10px 12px 14px;gap:2px;box-shadow:0 18px 30px -18px rgba(16,24,40,.25)}
+  header.menu-open nav a{display:flex;align-items:center;min-height:48px;padding:0 14px;border-radius:12px;border-bottom:0}
+  header.menu-open nav a[aria-current=page]{background:var(--teal-50);color:var(--teal-700)}
+  .menu-toggle{width:44px;height:44px;display:grid;place-items:center;border-radius:12px}
+  body:not(.tm-home-hdr) .menu-toggle:hover,header.menu-open .menu-toggle:hover{background:var(--teal-50)}
+}
+
+/* Dải trạng thái kết nối ở trang trong: một dòng nhẹ, chữ đọc được. */
+body:not(.tm-home-hdr) .api-banner{font-size:13px;line-height:1.5}
+.api-banner button{font:inherit;font-weight:600;border:1px solid var(--line-2);background:#fff;border-radius:999px;padding:6px 14px;margin-left:6px;cursor:pointer}
+.api-banner input{border:1px solid var(--line-2);border-radius:10px;padding:6px 10px;font:inherit}
+
+/* Footer: giữ nền teal đậm của trang chủ; chỉ thêm khoảng thở và vùng bấm. */
+.tm-footer a{transition:color .2s}
+.tm-footer-links a{display:inline-block;min-height:28px}
+
+/* Toast: viên thuốc teal đậm, chữ 14px, nổi trên mọi thứ, trượt nhẹ lên. */
+#toast{
+  bottom:24px;z-index:1000;padding:13px 20px;border-radius:16px;font-size:14px;line-height:1.5;font-weight:500;
+  background:var(--teal-900);color:#fff;box-shadow:0 18px 40px -16px rgba(11,63,71,.6),0 2px 6px rgba(0,0,0,.08);
+  transition:opacity .25s var(--ds-ease),transform .3s var(--ds-ease)
+}
+@media (max-width:600px){#toast{bottom:16px;max-width:calc(100% - 32px)}}
+
+/* Hộp thoại (thay confirm/prompt): bo 24px, nền mờ teal, hiện ra nhẹ. */
+.tm-dialog{border-radius:24px;padding:28px;box-shadow:0 30px 80px -20px rgba(11,63,71,.45),0 4px 12px rgba(0,0,0,.06);background:#fff;color:var(--ink)}
+.tm-dialog[open]{animation:ds-pop .22s var(--ds-ease)}
+.tm-dialog::backdrop{background:rgba(11,40,46,.42);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.tm-dialog h3{font-size:20px;letter-spacing:-.02em;line-height:1.35;color:var(--ink)}
+.tm-dialog p{font-size:15px;color:var(--ink-2);line-height:1.6}
+.tm-dialog .tm-row{gap:10px;flex-wrap:wrap-reverse}
+@keyframes ds-pop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+@media (max-width:480px){.tm-dialog{padding:22px}.tm-dialog .tm-row .button{flex:1 1 auto}}
+
+/* Trang chủ: chữ phụ xám trong tiêu đề khu vực (#8A93A3 = 2.8:1, dưới mức 3:1 cho chữ lớn) → cùng tông nhưng đậm hơn. */
+#home .tm-section>h2 span,#home .intro h2 span{color:var(--ds-ink-soft)}
+
+/* ============================== NỀN MÀN TRONG ============================== */
+:is(#connected-view,#expanded){overflow-x:clip}
+:is(#connected-view,#expanded)>.page-shell{max-width:1240px;padding:48px 32px 96px}
+:is(#connected-view,#expanded) img:not(.leaflet-container img){max-width:100%}
+:is(#connected-view,#expanded) :is(h1,h2,h3){color:var(--ink);text-wrap:balance}
+:is(#connected-view,#expanded) p{text-wrap:pretty}
+
+/* Thứ bậc chữ: eyebrow teal → H1 lớn nén nhẹ → đoạn dẫn ink-2. */
+:is(#connected-view,#expanded) .eyebrow{color:var(--teal-700);letter-spacing:.14em;font-weight:600}
+:is(#connected-view,#expanded) :is(.tm-head,.page-intro,.tm-account-heading) h1{
+  font-size:clamp(32px,4.4vw,52px);line-height:1.1;letter-spacing:-.03em;font-weight:600;margin:12px 0 14px
+}
+:is(#connected-view,#expanded) :is(.tm-head,.page-intro) h1 span{color:var(--ds-ink-soft)}
+:is(#connected-view,#expanded) :is(.tm-head,.page-intro)>div>p,:is(#connected-view,#expanded) .tm-head>p{max-width:640px;font-size:17px;line-height:1.65;color:var(--ink-2)}
+:is(#connected-view,#expanded) .tm-head{margin-bottom:32px}
+:is(#connected-view,#expanded) h2{letter-spacing:-.02em;font-weight:600}
+:is(#connected-view,#expanded) .tm-section-title,:is(#connected-view,#expanded)>.page-shell>h2,
+:is(#connected-view,#expanded) #tm-stats>h2,:is(#connected-view,#expanded) #tm-mod>h2{font-size:clamp(22px,2.4vw,28px);letter-spacing:-.02em;margin:40px 0 16px}
+:is(#connected-view,#expanded) .api-meta{color:var(--muted)}
+
+/* Liên kết trong nội dung: teal đậm, gạch chân khi hover. */
+:is(#connected-view,#expanded) :is(.tm-doc,.tm-contact,.tm-faq,.tm-usage,.tm-note,.tm-place-info,.tm-auth-switch,.tm-next) a:not(.button){color:var(--teal-700);text-underline-offset:3px}
+:is(#connected-view,#expanded) :is(.tm-doc,.tm-contact,.tm-faq,.tm-usage,.tm-place-info,.tm-auth-switch,.tm-next) a:not(.button):hover{color:var(--teal);text-decoration:underline}
+
+/* ============================== THẺ ============================== */
+:is(#connected-view,#expanded) :is(.api-card,.surface,.tm-trip-card,.tm-day-card,.tm-plan-card,.tm-feature,.tm-search,.tm-identity,.tm-place-photo,.tm-table-wrap){
+  border-radius:var(--ds-r-card);border:1px solid var(--line);background:var(--paper);box-shadow:var(--ds-shadow)
+}
+:is(#connected-view,#expanded) .api-card{padding:24px;overflow-wrap:anywhere}   /* 24px khớp lề âm của ảnh .api-photo */
+:is(#connected-view,#expanded) :is(.api-photo,.api-thumb){border-radius:calc(var(--ds-r-card) - 1px) calc(var(--ds-r-card) - 1px) 0 0}
+:is(#connected-view,#expanded) .surface{padding:32px;border-radius:24px}
+:is(#connected-view,#expanded) .tm-place-photo{box-shadow:var(--ds-shadow-lg);border-radius:24px}
+
+/* Hover nhấc nhẹ cho thẻ bấm được / thẻ trong lưới (chỉ máy có chuột; không áp ở khu quản trị). */
+:is(#connected-view,#expanded) :is(.tm-trip-card,.tm-day-card,.tm-plan-card,.tm-feature,.api-grid>.api-card,.chat-place,.tm-stop-card){
+  transition:transform .3s var(--ds-ease),box-shadow .3s var(--ds-ease),border-color .3s
+}
+@media (hover:hover) and (pointer:fine){
+  :is(#connected-view,#expanded) .page-shell:not(:has(.tm-admin-head)) :is(.tm-trip-card,.tm-day-card,.tm-plan-card,a.tm-feature,.api-grid>.api-card,.chat-place):hover{
+    transform:translateY(-4px);border-color:var(--teal-100);box-shadow:var(--ds-shadow-lg)
+  }
+  :is(#connected-view,#expanded) .tm-stop-card:hover{border-color:var(--teal-100);box-shadow:var(--ds-shadow-lg)}
+}
+
+/* Thẻ tính năng không phải link (trang Giới thiệu): không nhấc, không đổi viền khi hover. */
+:is(#connected-view,#expanded) .tm-feature:not(a):hover{transform:none;border-color:var(--line);box-shadow:var(--ds-shadow)}
+
+/* Huy hiệu / chip trạng thái: viên thuốc có chấm màu, chữ đạt 6:1 trên nền nhạt. */
+.tm-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-size:12.5px;font-weight:600;line-height:1.4;background:var(--sand-2);color:var(--ink-2);max-width:100%;overflow-wrap:anywhere}
+.tm-badge::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.85;flex:none}
+.tm-badge.approved{background:var(--green-50);color:var(--green-ink)}
+.tm-badge.pending{background:var(--amber-50);color:var(--amber-ink)}
+.tm-badge.rejected,.tm-badge.hidden{background:var(--red-50);color:var(--red-ink)}
+:is(#connected-view,#expanded) .tm-pill{padding:6px 12px;font-weight:600}
+:is(#connected-view,#expanded) .tm-weather{padding:4px 11px;border-radius:999px}
+
+/* Ghi chú / cảnh báo / lỗi: khối bo 14px có viền trái màu. */
+:is(#connected-view,#expanded) .tm-note{border-radius:var(--ds-r-ctl);padding:14px 18px;font-size:14px;line-height:1.6;border-left:4px solid var(--teal)}
+:is(#connected-view,#expanded) .api-warning{border-radius:var(--ds-r-ctl);padding:14px 18px;background:var(--amber-50);color:#4A3B12;border:1px solid #F3DFB1;border-left:4px solid #C98A00;font-size:14px;line-height:1.6}
+:is(#connected-view,#expanded) .api-error{color:var(--red-ink);font-weight:500}
+:is(#connected-view,#expanded) .tm-empty .api-error,:is(#connected-view,#expanded) .page-shell>.api-error{display:block;padding:12px 16px;border-radius:var(--ds-r-ctl);background:var(--red-50);border:1px solid #F3C7C2}
+
+/* ============================== NÚT ============================== */
+:is(#connected-view,#expanded,.tm-dialog) .button{
+  min-height:46px;padding:12px 22px;gap:10px;border-radius:999px;font-size:15px;font-weight:600;line-height:1.2;justify-content:center;
+  transition:background .2s,border-color .2s,color .2s,box-shadow .25s var(--ds-ease),transform .2s var(--ds-ease)
+}
+:is(#connected-view,#expanded,.tm-dialog) .button.dark{background:var(--teal);color:#fff;border:1px solid var(--teal);box-shadow:0 8px 20px -10px rgba(14,124,123,.75)}
+:is(#connected-view,#expanded,.tm-dialog) .button.dark:hover{background:var(--teal-700);border-color:var(--teal-700);box-shadow:0 12px 26px -12px rgba(14,124,123,.9)}
+:is(#connected-view,#expanded,.tm-dialog) .button.outline{background:var(--paper);color:var(--ink);border:1px solid var(--line-2)}
+:is(#connected-view,#expanded,.tm-dialog) .button.outline:hover{border-color:var(--teal);color:var(--teal-700);background:#FBFEFE}
+:is(#connected-view,#expanded,.tm-dialog) .button.danger{background:var(--red-ink);border:1px solid var(--red-ink);color:#fff;box-shadow:0 8px 20px -12px rgba(161,42,42,.7)}
+:is(#connected-view,#expanded,.tm-dialog) .button.danger:hover{background:#861F1F;border-color:#861F1F}
+:is(#connected-view,#expanded) .button.tm-danger-text{color:var(--red-ink)}
+:is(#connected-view,#expanded) .button.tm-danger-text:hover{border-color:var(--red-ink);color:var(--red-ink);background:var(--red-50)}
+@media (hover:hover) and (pointer:fine){
+  :is(#connected-view,#expanded,.tm-dialog) .button:is(.dark,.danger):not(:disabled):hover{transform:translateY(-1px)}
+}
+:is(#connected-view,#expanded,.tm-dialog) .button:not(:disabled):active{transform:scale(.98);transition-duration:.08s}
+:is(#connected-view,#expanded) .button.tm-small{min-height:38px;padding:8px 15px;font-size:14px}
+:is(#connected-view,#expanded,.tm-dialog) .button:disabled,:is(#connected-view,#expanded) .button[aria-disabled=true]{opacity:.55;box-shadow:none;transform:none}
+:is(#connected-view,#expanded) .button.full{width:100%}
+:is(#connected-view,#expanded) .api-actions{gap:12px}
+:is(#connected-view,#expanded) .tm-row:not(.tm-place-title){flex-wrap:wrap}
+
+/* ============================== FORM ============================== */
+:is(#connected-view,#expanded) .field{gap:8px;font-size:14px;font-weight:600;color:var(--ink-2)}
+:is(#connected-view,#expanded,.tm-dialog) :where(select,textarea,input:not([type=checkbox],[type=radio],[type=file],[type=hidden],[type=range])){
+  min-height:48px;padding:12px 14px;border:1px solid var(--line-2);border-radius:var(--ds-r-ctl);background-color:#fff;
+  font:inherit;font-size:16px;font-weight:400;line-height:1.4;color:var(--ink);
+  transition:border-color .2s,box-shadow .2s,background-color .2s
+}
+:is(#connected-view,#expanded,.tm-dialog) textarea{min-height:96px;resize:vertical;line-height:1.55}
+:is(#connected-view,#expanded,.tm-dialog) :is(select,textarea,input):hover:not(:disabled):not(:focus){border-color:#C4BBAD}
+/* Focus: viền teal + quầng mềm; vòng outline 2px của theme.css (bàn phím) vẫn hiện, chỉ mảnh lại cho gọn. */
+:is(#connected-view,#expanded,.tm-dialog) :is(select,textarea,input):focus{border-color:var(--teal);box-shadow:var(--ds-ring);outline:none}
+:is(#connected-view,#expanded,.tm-dialog) :is(select,textarea,input):focus-visible{outline:2px solid var(--teal)!important;outline-offset:2px}
+/* Lỗi: chỉ sau khi người dùng đã sửa ô (:user-invalid), hoặc khi mã đặt aria-invalid. */
+:is(#connected-view,#expanded,.tm-dialog) :is(input,select,textarea):is(:user-invalid,[aria-invalid=true]){border-color:var(--red-ink);background-color:#FFFBFA}
+:is(#connected-view,#expanded,.tm-dialog) :is(input,select,textarea):is(:user-invalid,[aria-invalid=true]):focus{box-shadow:var(--ds-ring-err)}
+:is(#connected-view,#expanded,.tm-dialog) :is(input,select,textarea):is(:user-invalid,[aria-invalid=true]):focus-visible{outline-color:var(--red-ink)!important}
+/* Tắt / chỉ đọc. */
+:is(#connected-view,#expanded,.tm-dialog) :is(input,select,textarea):disabled{background-color:var(--sand);color:var(--muted);border-color:var(--line);cursor:not-allowed;opacity:1}
+:is(#connected-view,#expanded) :is(input,textarea)[readonly]{background-color:var(--sand);color:var(--ink-2)}
+:is(#connected-view,#expanded) ::placeholder{color:#7D8696;opacity:1}
+:is(#connected-view,#expanded) select{padding-right:40px}
+:is(#connected-view,#expanded) input:is([type=checkbox],[type=radio]){width:18px;height:18px;accent-color:var(--teal);flex:none;cursor:pointer}
+:is(#connected-view,#expanded) input:is([type=checkbox],[type=radio]):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+:is(#connected-view,#expanded) fieldset legend{font-size:14px;font-weight:600;color:var(--ink-2);margin-bottom:12px}
+:is(#connected-view,#expanded) .tm-field-hint{font-size:13px;font-weight:400;color:var(--muted)}
+:is(#connected-view,#expanded) .form-status:not(:empty),:is(#connected-view,#expanded) form [role=status]:not(:empty){font-size:14px;margin:12px 0}
+
+/* Chip lựa chọn (sở thích, mức sao): viên thuốc 44px, chọn thì nền teal nhạt. */
+:is(#connected-view,#expanded) .choice{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:8px 16px;border-radius:999px;transition:border-color .2s,background .2s,color .2s}
+:is(#connected-view,#expanded) .choice:has(input:focus-visible){outline:2px solid var(--teal);outline-offset:2px}
+:is(#connected-view,#expanded) .tm-rating label{border-radius:var(--ds-r-ctl);min-height:48px;border-color:var(--line-2);background:#fff;transition:border-color .2s,background .2s}
+:is(#connected-view,#expanded) .tm-rating label:hover{border-color:var(--teal)}
+:is(#connected-view,#expanded) .tm-rating label:has(input:checked){background:var(--amber-50);border-color:#E3B45A}
+:is(#connected-view,#expanded) .tm-rating label:has(input:focus-visible){outline:2px solid var(--teal);outline-offset:2px}
+
+/* ============================== TẠO CHUYẾN ĐI ============================== */
+#expanded .form-layout{gap:48px}
+#expanded .large-form{padding:36px;border-radius:var(--ds-r-block)}
+#expanded .large-form .section-label h2{font-size:24px;letter-spacing:-.02em}
+#expanded .large-form>.button.full{min-height:54px;font-size:16px;margin-top:8px}
+#expanded .form-aside{position:sticky;top:96px;padding:36px 32px;border-radius:var(--ds-r-block);background:linear-gradient(160deg,var(--teal-50),#F3EEE6 90%);border:1px solid var(--teal-100)}
+#expanded .form-aside h2{font-size:clamp(26px,2.6vw,34px);line-height:1.15;letter-spacing:-.03em;margin:18px 0 12px}
+#expanded .form-aside .orb{display:grid;place-items:center;width:64px;height:64px;border-radius:20px;background:#fff;box-shadow:var(--ds-shadow)}
+#expanded .mini-step{display:flex;align-items:center;gap:14px;margin:12px 0;padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.8);border:1px solid rgba(255,255,255,.9);color:var(--ink-2);line-height:1.5}
+#expanded .mini-step b{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--teal);color:#fff;font-size:13px}
+#expanded .form-aside .text-link{margin-top:10px}
+#expanded .prototype-note{display:flex;gap:8px;align-items:flex-start;margin-top:18px;line-height:1.55}
+
+/* ============================== KHÁM PHÁ ============================== */
+#connected-view .tm-search{padding:20px;border-radius:24px;gap:14px}
+#connected-view .tm-search .button{min-height:48px;height:auto}
+#connected-view .tm-quick-chips :is(a,button){min-height:36px;display:inline-flex;align-items:center;padding:7px 15px;transition:border-color .2s,color .2s,background .2s}
+#connected-view .tm-quick-chips :is(a,button):hover{background:var(--teal-50)}
+
+/* ============================== LỊCH TRÌNH ============================== */
+#connected-view .tm-plan-hero{border-radius:var(--ds-r-block);box-shadow:var(--ds-shadow-lg)}
+#connected-view .tm-plan-hero h1{letter-spacing:-.03em;font-weight:600;overflow-wrap:anywhere;color:#fff;text-shadow:0 2px 18px rgba(4,47,46,.35)}
+#connected-view .tm-plan-layout{gap:32px}
+#connected-view .tm-days{gap:20px}
+#connected-view .tm-day-card .tm-day-photo img{transition:transform .6s var(--ds-ease)}
+@media (hover:hover) and (pointer:fine){#connected-view .tm-day-card:hover .tm-day-photo img{transform:scale(1.04)}}
+#connected-view .tm-day-card .tm-day-photo{overflow:hidden}
+#connected-view .tm-budget{border-radius:var(--ds-r-card)}
+#connected-view .tm-verdict{border-radius:var(--ds-r-ctl);padding:12px 16px}
+#connected-view .tm-notes{border-radius:var(--ds-r-card)}
+#connected-view .tm-notes summary{min-height:48px}
+#connected-view details.api-card summary{min-height:28px;font-weight:600}
+#connected-view .tm-stop-card{border-radius:var(--ds-r-card);padding:18px}
+#connected-view .tm-stop-card .tm-stop-photo{border-radius:14px}
+#connected-view .tm-stop-time strong{box-shadow:0 4px 12px -4px rgba(14,124,123,.6)}
+#connected-view .tm-day-map{border-radius:var(--ds-r-card);box-shadow:var(--ds-shadow)}
+#connected-view #tm-plan-account .tm-row{border-radius:var(--ds-r-card);box-shadow:var(--ds-shadow)}
+
+/* Đang lập kế hoạch: các bước dạng thẻ, bước đang chạy viền teal. */
+#connected-view .tm-loading h1{letter-spacing:-.03em;font-weight:600}
+#connected-view .tm-spinner{border-color:var(--teal-50);border-top-color:var(--teal)}
+#connected-view .tm-steps li{border-radius:var(--ds-r-ctl);border-color:var(--line);background:#fff;transition:border-color .3s,background .3s,color .3s}
+#connected-view .tm-steps li.active{border-color:var(--teal-100);background:var(--teal-50);color:var(--teal-900);box-shadow:var(--ds-shadow)}
+#connected-view .tm-steps li.active::before{border-color:var(--teal);border-top-color:transparent}
+#connected-view .tm-steps li.done{color:var(--green-ink)}
+#connected-view .tm-steps li.done::before{background:var(--green-ink)}
+
+/* Sửa lịch trình. */
+#connected-view .tm-edit .api-card{border-radius:var(--ds-r-card)}
+#connected-view .tm-edit-row{border-top-color:var(--line)}
+#connected-view .tm-edit-save{border-top-color:var(--line);background:rgba(247,244,239,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+
+/* ============================== CHUYẾN ĐI CỦA TÔI + CHIA SẺ ============================== */
+#connected-view .tm-trip-grid{gap:20px}
+#connected-view .tm-trip-card{padding:26px;gap:10px}
+#connected-view .tm-trip-card h3{font-size:22px;letter-spacing:-.02em;font-weight:600;line-height:1.25}
+#connected-view .tm-trip-card p{font-size:14px;color:var(--muted)}
+#connected-view .tm-trip-card .tm-row{gap:8px;padding-top:14px}
+#connected-view .tm-trip-card .tm-row .button{min-height:40px;padding:8px 16px;font-size:14px}
+#connected-view .tm-share{border-top-color:var(--line);padding-top:16px;gap:12px}
+#connected-view .tm-share-list li{padding:8px 12px;border-radius:12px;background:var(--sand)}
+#connected-view .tm-share-list li>*{min-width:0;overflow-wrap:anywhere}
+#connected-view .tm-share-form label{font-weight:600;color:var(--ink-2)}
+#connected-view .tm-share-form :is(input,select){min-height:44px;border-radius:12px;border-color:var(--line-2)}
+
+/* ============================== ĐỊA ĐIỂM, YÊU THÍCH, ĐÁNH GIÁ ============================== */
+#connected-view .tm-place-top{gap:40px}
+#connected-view .tm-place h1{letter-spacing:-.03em;font-weight:600}
+#connected-view .tm-fav{width:52px;height:52px;box-shadow:var(--ds-shadow);transition:transform .2s var(--ds-ease),background .2s,border-color .2s}
+#connected-view .tm-fav:active{transform:scale(.92)}
+#connected-view .tm-reviews-empty{padding:28px;border-radius:var(--ds-r-card);border:1px dashed var(--line-2);text-align:center;background:rgba(255,255,255,.6)}
+#connected-view .tm-stars{letter-spacing:2px}
+
+/* ============================== TRỢ LÝ CHAT ============================== */
+#connected-view .tm-chat-side{border-right-color:var(--line)}
+#connected-view .tm-history-row{border-radius:12px;transition:background .2s}
+#connected-view .tm-history-row:hover,#connected-view .tm-history-row.active{background:var(--teal-50)}
+#connected-view .tm-history-open{min-height:44px}
+#connected-view .tm-history-del{min-width:36px;min-height:36px}
+#connected-view .tm-history-del:focus-visible{visibility:visible}
+#connected-view .tm-chat-head h1{letter-spacing:-.03em;font-weight:600}
+#connected-view .tm-chat .chat-msg{padding:14px 18px;font-size:15px}
+#connected-view .tm-chat .chat-msg.user{background:var(--teal);color:#fff;border-radius:20px 20px 6px 20px;box-shadow:0 8px 20px -12px rgba(14,124,123,.8)}
+#connected-view .tm-msg-row .chat-msg.bot{border-radius:6px 20px 20px 20px;border-color:var(--line);box-shadow:var(--ds-shadow)}
+#connected-view .chat-msg{animation:ds-rise .35s var(--ds-ease) both}
+#connected-view .tm-agent-ico{background:var(--teal-50);color:var(--teal)}
+#connected-view .chat-agent{background:var(--teal-50)!important;color:var(--teal-700)!important}
+#connected-view .chat-place{border-radius:16px!important}
+#connected-view .tm-typing{border-color:var(--line);border-radius:6px 20px 20px 20px;box-shadow:var(--ds-shadow)}
+#connected-view .tm-typing i{background:var(--teal)}
+#connected-view .tm-chat-logo{width:64px;height:64px;border-radius:20px;box-shadow:var(--ds-shadow)}
+#connected-view .tm-chat-empty h2{font-size:clamp(26px,3vw,34px);letter-spacing:-.03em}
+#connected-view :is(.tm-chip,.chat-suggest){min-height:40px;border-color:var(--line);background:#fff;color:var(--ink-2);transition:border-color .2s,color .2s,background .2s,transform .25s var(--ds-ease)}
+#connected-view :is(.tm-chip,.chat-suggest):hover{border-color:var(--teal);color:var(--teal-700);background:#FBFEFE}
+#connected-view .tm-idea-grid .tm-chip{border-radius:16px;box-shadow:var(--ds-shadow);font-size:14px}
+@media (hover:hover) and (pointer:fine){#connected-view .tm-idea-grid .tm-chip:hover{transform:translateY(-2px)}}
+/* Ô nhập: pill như thanh tìm kiếm trang chủ. */
+#connected-view .tm-chat-input{border-radius:999px;padding:6px;border-color:var(--line-2);box-shadow:0 2px 4px rgba(0,0,0,.04),0 18px 40px -20px rgba(11,63,71,.4)}
+#connected-view .tm-chat-input:focus-within{border-color:var(--teal);box-shadow:var(--ds-ring),0 18px 40px -20px rgba(11,63,71,.4)}
+#connected-view .tm-chat-input input{min-height:46px;box-shadow:none!important;outline:none!important;background:transparent}
+#connected-view .tm-chat-input:has(input:focus-visible){outline:2px solid var(--teal);outline-offset:3px}
+#connected-view .tm-chat-input .button{min-height:46px}
+@keyframes ds-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* ============================== ĐĂNG NHẬP / ĐĂNG KÝ / TÀI KHOẢN ============================== */
+#connected-view .tm-auth-layout{gap:64px}
+#connected-view .tm-auth-layout .auth-visual{border-radius:var(--ds-r-block);box-shadow:var(--ds-shadow-lg);min-height:600px}
+#connected-view .tm-auth-layout .auth-visual h2{color:#fff;letter-spacing:-.03em;font-weight:600}
+#connected-view .tm-auth-layout .auth-visual p{font-size:15px;color:rgba(255,255,255,.88)}
+#connected-view .tm-auth h1{letter-spacing:-.03em;font-weight:600}
+#connected-view .tm-auth>p{color:var(--ink-2);font-size:16px}
+#connected-view .tm-auth .api-card{padding:28px;border-radius:24px;box-shadow:var(--ds-shadow-lg)}
+#connected-view .tm-auth .api-card .button.full{min-height:52px;margin-top:6px}
+#connected-view .tm-auth-switch{font-size:14px}
+#connected-view .tm-auth-switch a{display:inline-block;padding-block:6px}
+#connected-view .tm-identity{border-radius:24px}
+#connected-view .tm-identity-avatar{box-shadow:var(--ds-shadow)}
+#connected-view .tm-account .tm-account-card{box-shadow:var(--ds-shadow);padding:28px;border-radius:24px}
+@media (max-width:1000px){#connected-view .tm-account .tm-account-card{padding:22px}}
+@media (max-width:720px){#connected-view .tm-account .tm-account-card{padding:20px}}
+#connected-view .tm-account-links a{min-height:44px;padding:0 10px;margin:0 -10px;border-radius:12px;color:var(--ink-2);transition:background .2s,color .2s}
+#connected-view .tm-account-links a:hover{background:var(--teal-50);color:var(--teal-700)}
+#connected-view .tm-account-delete{border-radius:var(--ds-r-card);background:var(--paper)}
+#connected-view .tm-account-delete[open]{border-color:#F3C7C2}
+#connected-view .tm-danger-zone{border-color:#F3C7C2!important}
+
+/* ============================== TRANG GIỚI THIỆU / BẢNG GIÁ / LIÊN HỆ / ĐIỀU KHOẢN ============================== */
+#connected-view .tm-doc h2{font-size:22px;letter-spacing:-.02em}
+#connected-view .tm-doc :is(p,li){color:var(--ink-2)}
+#connected-view .tm-plan-card{padding:30px;border-radius:24px}
+#connected-view .tm-plan-card.featured{border:2px solid var(--teal);box-shadow:var(--ds-shadow-lg)}
+#connected-view .tm-price{font-weight:600;letter-spacing:-.02em}
+#connected-view .tm-faq details{border:1px solid var(--line);border-radius:16px;padding:0;margin:10px 0;background:var(--paper)}
+#connected-view .tm-faq summary{padding:16px 20px;min-height:48px;list-style-position:inside}
+#connected-view .tm-faq details p{padding:0 20px 18px}
+#connected-view .tm-faq details[open]{box-shadow:var(--ds-shadow);border-color:var(--teal-100)}
+#connected-view .tm-usage-bar{background:var(--sand-2)}
+#connected-view .tm-usage-bar i{background:var(--teal)}
+#connected-view .tm-doc-cta,#connected-view .tm-doc .tm-cta{border-radius:var(--ds-r-block);background:linear-gradient(135deg,#17A2A0 0%,#0E7C7B 40%,#0B3F47 100%)}
+#connected-view .tm-doc .tm-cta h2{color:#fff}
+#connected-view .tm-doc .tm-cta p{color:rgba(255,255,255,.88)}
+#connected-view .tm-sent{border-radius:var(--ds-r-block)}
+
+/* ============================== TRẠNG THÁI TRỐNG / ĐANG TẢI / 404 ============================== */
+:is(#connected-view,#expanded) .tm-empty{
+  max-width:580px;margin:32px auto;padding:48px 32px;border-radius:var(--ds-r-block);
+  background:var(--paper);border:1px solid var(--line);box-shadow:var(--ds-shadow)
+}
+:is(#connected-view,#expanded) .tm-empty-ico{width:72px;height:72px;border-radius:22px;background:var(--teal-50);color:var(--teal)}
+:is(#connected-view,#expanded) .tm-empty h2{font-size:clamp(22px,2.6vw,28px);letter-spacing:-.02em;font-weight:600;margin:20px 0 8px}
+:is(#connected-view,#expanded) .tm-empty p{font-size:15px;color:var(--muted);line-height:1.6;max-width:440px;margin-inline:auto}
+/* Khu quản trị hoặc danh sách trống nằm trong trang có nội dung khác: bỏ khung thẻ cho gọn. */
+:is(#connected-view,#expanded) .page-shell:has(.tm-admin-head) .tm-empty{box-shadow:none;border-style:dashed;background:transparent}
+
+/* "Đang tải…": một vòng xoay nhỏ trước chữ (không có JS thì chỉ là chữ). */
+:is(#connected-view,#expanded) .tm-loading-line{display:flex;align-items:center;gap:12px;padding:40px 0;color:var(--muted);font-size:15px}
+:is(#connected-view,#expanded) .tm-loading-line::before{content:'';flex:none;width:20px;height:20px;border-radius:50%;border:2.5px solid var(--teal-100);border-top-color:var(--teal);animation:tm-spin .9s linear infinite}
+
+#expanded .tm-notfound{max-width:640px;margin:0 auto;padding-top:96px!important}
+#expanded .tm-notfound::before{
+  content:'';display:block;width:96px;height:96px;margin:0 auto 28px;border-radius:30px;background-color:var(--teal-50);box-shadow:var(--ds-shadow);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230E7C7B' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3z'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:center;background-size:46px
+}
+#expanded .tm-notfound h1{font-size:clamp(34px,5vw,56px);letter-spacing:-.03em;font-weight:600;margin:12px 0}
+#expanded .tm-notfound p{font-size:17px;color:var(--ink-2)}
+
+/* ============================== QUẢN TRỊ: rõ ràng, ít hiệu ứng ============================== */
+#connected-view .tm-admin-head h1{font-size:clamp(28px,3.4vw,40px)}
+/* Thanh tab: nhóm viên thuốc trên nền trắng. */
+#connected-view .tm-tabs{display:flex;flex-wrap:wrap;gap:4px;width:fit-content;max-width:100%;padding:5px;margin:8px 0 28px;border-radius:999px;background:var(--paper);border:1px solid var(--line);box-shadow:var(--ds-shadow)}
+#connected-view .tm-tabs .button{min-height:40px;padding:8px 18px;border:0;background:transparent;box-shadow:none;color:var(--ink-2);font-size:14px}
+#connected-view .tm-tabs .button:hover{background:var(--teal-50);color:var(--teal-700);transform:none}
+#connected-view .tm-tabs .button.active{background:var(--teal);color:#fff}
+/* Thẻ số liệu. */
+#connected-view .tm-stats{gap:14px}
+#connected-view .tm-stats .api-card{padding:20px 22px;box-shadow:none;display:flex;flex-direction:column;gap:4px;transition:border-color .2s}
+#connected-view .tm-stats .api-card strong{font-size:34px;font-weight:600;line-height:1.1;letter-spacing:-.03em;color:var(--ink)}
+#connected-view .tm-stats .api-card:has(a):hover{border-color:var(--teal);box-shadow:none}
+#connected-view .tm-stats .api-card a{color:var(--teal-700)!important;font-weight:600;font-size:14px}
+/* Bảng. */
+#connected-view .tm-table-wrap{box-shadow:none}
+#connected-view .tm-table th{background:var(--sand);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+#connected-view .tm-table td{font-size:14px}
+#connected-view .tm-table tr:not(:has(>th)):hover>td{background:#FBF9F6}
+#connected-view .tm-table select{min-height:40px;padding:6px 36px 6px 12px;font-size:14px}
+#connected-view .tm-table textarea{min-height:64px;font-size:14px}
+#connected-view .tm-filter{gap:10px;align-items:center}
+#connected-view .tm-filter input{flex:1 1 220px;min-width:0;max-width:420px}
+#connected-view .tm-filter label{display:inline-flex;align-items:center;gap:10px;font-weight:600;color:var(--ink-2)}
+/* Kiểm duyệt / liên hệ: mỗi mục một thẻ phẳng. */
+#connected-view .page-shell:has(.tm-admin-head) .api-card{box-shadow:none}
+#connected-view #tm-mod article.api-card,#connected-view .tm-message{padding:22px 24px}
+#connected-view #tm-mod article.api-card>p:first-of-type{font-size:15px;color:var(--ink);line-height:1.6}
+/* Nút hành động mang màu của hệ quả: khoá / ẩn / từ chối = đỏ viền; mở khoá / hiện lại = teal viền. Chỉ đọc data-* có sẵn. */
+#connected-view .tm-table .button.outline:is([data-to=locked],[data-to=true]),
+#connected-view #tm-mod .button.outline:is([data-action=reject],[data-action=hide]){color:var(--red-ink);border-color:#E7B4AE}
+#connected-view .tm-table .button.outline:is([data-to=locked],[data-to=true]):hover,
+#connected-view #tm-mod .button.outline:is([data-action=reject],[data-action=hide]):hover{background:var(--red-50);border-color:var(--red-ink);color:var(--red-ink)}
+#connected-view .tm-table .button.outline:is([data-to=active],[data-to=false]){color:var(--teal-700);border-color:var(--teal-100);background:var(--teal-50)}
+#connected-view .tm-table .button.outline:is([data-to=active],[data-to=false]):hover{border-color:var(--teal)}
+/* Khu quản trị: không nhấc nút khi hover. */
+#connected-view .page-shell:has(.tm-admin-head) .button:hover{transform:none}
+
+/* ============================== ĐIỆN THOẠI ============================== */
+@media (max-width:1100px){
+  #expanded .form-aside{position:static}
+}
+@media (max-width:880px){
+  :is(#connected-view,#expanded)>.page-shell{padding:28px 18px 72px}
+  #expanded .form-layout{gap:24px}
+  #expanded .large-form{padding:24px 20px;border-radius:24px}
+  #expanded .form-aside{padding:28px 22px;border-radius:24px}
+  :is(#connected-view,#expanded) .surface{padding:24px 20px}
+  #connected-view .tm-auth-layout{gap:0}
+  #connected-view .tm-plan-hero{border-radius:24px}
+}
+@media (max-width:600px){
+  :is(#connected-view,#expanded) .tm-head h1,:is(#connected-view,#expanded) .page-intro h1{font-size:32px}
+  :is(#connected-view,#expanded) :is(.tm-head,.page-intro)>div>p,:is(#connected-view,#expanded) .tm-head>p{font-size:16px}
+  :is(#connected-view,#expanded) .api-card{padding:20px}
+  :is(#connected-view,#expanded) :is(.api-photo,.api-thumb){margin:-20px -20px 14px}
+  /* Mọi nút trong nội dung cao tối thiểu 44px khi chạm tay. */
+  :is(#connected-view,#expanded) .button,:is(#connected-view,#expanded) .button.tm-small,#connected-view .tm-trip-card .tm-row .button{min-height:44px}
+  :is(#connected-view,#expanded) .tm-head .api-actions .button,:is(#connected-view,#expanded) .tm-empty .api-actions .button{flex:1 1 auto}
+  :is(#connected-view,#expanded) .tm-empty{padding:36px 20px;margin:16px auto;border-radius:24px}
+  #connected-view .tm-trip-card{padding:20px}
+  #connected-view .tm-tabs{width:100%;border-radius:20px}
+  #connected-view .tm-tabs .button{flex:1 1 auto;min-height:44px}
+  #connected-view .tm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #connected-view .tm-stats .api-card strong{font-size:28px}
+  #connected-view .tm-chat-input .button{padding:10px 16px}
+  #connected-view .tm-faq summary{padding:14px 16px}
+  #connected-view .tm-faq details p{padding:0 16px 16px}
+  #expanded .tm-notfound{padding-top:56px!important}
+}
+
+/* Bảng quản trị trên điện thoại thành từng thẻ (theme.css): bỏ khung ngoài để không thành thẻ lồng thẻ. */
+@media (max-width:720px){
+  #connected-view .tm-table-wrap{border:0;background:none;border-radius:0;box-shadow:none}
+  #connected-view .tm-table tr{border-radius:16px}
+  #connected-view .tm-table tr:not(:has(>th)):hover>td{background:transparent}
+}
+/* Hai ô ngày cạnh nhau ở 361–430px (theme.css): giữ lề trong nhỏ để năm không bị che bởi biểu tượng lịch. */
+@media (max-width:430px){
+  #expanded .form-grid input:is([type=date],[type=time]){padding-left:10px;padding-right:6px;font-size:15px;min-width:0}
+}
+
+/* ============================== GIẢM CHUYỂN ĐỘNG ============================== */
+@media (prefers-reduced-motion:reduce){
+  :is(#connected-view,#expanded) *,:is(#connected-view,#expanded) *::before,.tm-dialog{animation:none!important;transition-duration:.01ms!important}
+  :is(#connected-view,#expanded) :is(.tm-trip-card,.tm-day-card,.tm-plan-card,.tm-feature,.api-card,.chat-place,.button,.tm-chip,.tm-day-photo img):hover{transform:none!important}
+  :is(#connected-view,#expanded) .tm-loading-line::before{border-top-color:var(--teal);border-right-color:var(--teal)}
+}
+
+/* ============================== HIỆN DẦN KHI CUỘN (ui-motion.js) ==============================
+   Chỉ ẩn khi JS đã gắn html.ds-motion VÀ đánh dấu phần tử .ds-reveal; JS lỗi hoặc không chạy = nội dung hiện đủ.
+   Dùng thuộc tính translate riêng để không đè transform của hover. */
+html.ds-motion .ds-reveal{opacity:0;translate:0 18px;transition:opacity .55s var(--ds-ease) var(--ds-d,0ms),translate .65s var(--ds-ease) var(--ds-d,0ms)}
+html.ds-motion .ds-reveal.ds-in{opacity:1;translate:0 0}
+
+@media print{
+  html.ds-motion .ds-reveal{opacity:1;translate:none}
+  :is(#connected-view,#expanded) :is(.api-card,.tm-day-card,.tm-trip-card,.tm-empty){box-shadow:none}
+}
