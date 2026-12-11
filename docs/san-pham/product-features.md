@@ -131,8 +131,11 @@ nhau ít nhất 3 tiếng, ngày mưa tối đa một điểm ngoài trời, kh�
 - **Bản đồ của từng ngày** (`?view=day`): các điểm đánh số theo thứ tự (quán ăn màu riêng), đường đi bằng đường
   bộ thật (OSRM qua `POST /api/v1/route`), tổng quãng đường và thời gian đi xe, và giữa hai điểm trong lịch ghi
   quãng đường, thời gian của chặng đó. Không lấy được đường bộ thì nối thẳng và ghi rõ "đường chim bay".
-- **Địa điểm mới nhất:** chỉ lấy từ OpenStreetMap đang chạy: Photon, và khi Photon quá tải thì Nominatim (dữ liệu
-  cập nhật từng phút). Bỏ nơi OpenStreetMap ghi đã đóng cửa (`disused:`, `was:`, `opening_hours=closed`,
+- **Quán ăn, cà phê, chỗ ở từ Overture Maps:** file trích Việt Nam (khoảng 239 nghìn nơi) nằm sẵn trên máy chủ,
+  làm mới mỗi tháng, tìm trong vài chục mili giây thay vì vài giây. Ở Huế: 27 quán "bún bò" (OSM 18), 48 quán
+  "chay" (OSM 16). Không có file thì dùng OpenStreetMap như trước.
+- **Địa điểm mới nhất:** di tích và điểm tham quan lấy từ OpenStreetMap đang chạy: Photon, và khi Photon quá tải
+  thì Nominatim (dữ liệu cập nhật từng phút); cả hai lỗi thì dùng Overture. Bỏ nơi OpenStreetMap ghi đã đóng cửa (`disused:`, `was:`, `opening_hours=closed`,
   `end_date` đã qua). Không còn lấy danh sách từ Wikipedia; khi mọi nguồn lỗi, trang báo nguồn bận.
 - **Đang mở cửa:** thẻ địa điểm ghi "Đang mở cửa · đóng lúc 22:00" hoặc "Đã đóng cửa · mở lúc 07:00", tính lúc
   xem trang theo giờ Việt Nam từ giờ mở cửa trên OpenStreetMap (`open-hours.js`); dạng giờ không hiểu thì không đoán.
