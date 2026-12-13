@@ -38,6 +38,8 @@ class ForecastDay(Model):
     date: date
     weather_code: int | None
     precipitation_probability: int | None = Field(ge=0, le=100)
+    temp_min_c: float | None = None
+    temp_max_c: float | None = None
     outdoor_risk: Literal["unknown", "elevated", "not_flagged"]
 
 
@@ -82,7 +84,7 @@ class WeatherSpecialist(BaseAgent[WeatherRequest, WeatherReport]):
                             "longitude": data.longitude,
                             "timezone": data.timezone,
                             "forecast_days": 16,
-                            "daily": "weather_code,precipitation_probability_max",
+                            "daily": "weather_code,precipitation_probability_max,temperature_2m_min,temperature_2m_max",
                         },
                     )
                     response.raise_for_status()
@@ -91,8 +93,14 @@ class WeatherSpecialist(BaseAgent[WeatherRequest, WeatherReport]):
                 if any(not isinstance(values, list) or len(values) > 16 for values in fields):
                     raise ValueError("Invalid daily forecast arrays")
                 seen = set()
-                for raw_date, code, rain in zip(
-                    daily["time"], daily["weather_code"], daily["precipitation_probability_max"], strict=True
+                # Temperatures are optional: an answer without them still gives the weather.
+                lows = daily.get("temperature_2m_min") or [None] * len(daily["time"])
+                highs = daily.get("temperature_2m_max") or [None] * len(daily["time"])
+                if len(lows) != len(daily["time"]) or len(highs) != len(daily["time"]):
+                    lows = highs = [None] * len(daily["time"])
+                for raw_date, code, rain, low, high in zip(
+                    daily["time"], daily["weather_code"], daily["precipitation_probability_max"], lows, highs,
+                    strict=True,
                 ):
                     day = date.fromisoformat(raw_date)
                     if day in seen:
@@ -146,7 +154,9 @@ class WeatherSpecialist(BaseAgent[WeatherRequest, WeatherReport]):
                     )
                     days.append(
                         ForecastDay(
-                            date=day, weather_code=code, precipitation_probability=rain, outdoor_risk=risk
+                            date=day, weather_code=code, precipitation_probability=rain, outdoor_risk=risk,
+                            temp_min_c=low if isinstance(low, int | float) else None,
+                            temp_max_c=high if isinstance(high, int | float) else None,
                         )
                     )
             except httpx.TimeoutException:

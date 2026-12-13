@@ -177,3 +177,21 @@ async def test_english_names_of_sights_are_looked_up_on_english_wikipedia():
     ])
     english = {r.url.params.get("gsrsearch") for r in seen if r.url.host == "en.wikipedia.org"}
     assert english == {"Hoi An Museum of Traditional Medicine"}  # Vietnamese names stay on vi.wikipedia
+
+
+@pytest.mark.asyncio
+async def test_a_same_named_article_in_another_city_gives_no_photo():
+    """'Hoàng Thành' in Huế must not get the Hanoi citadel's picture; the article's position decides."""
+    def handler(lat):
+        def respond(request):
+            page = {"title": "Hoàng thành", "fullurl": "https://vi.wikipedia.org/wiki/X",
+                    "thumbnail": {"source": "https://upload.wikimedia.org/citadel.jpg"},
+                    "coordinates": [{"lat": lat, "lon": 107.0}]}
+            return httpx.Response(200, json={"query": {"pages": [page]}})
+        return httpx.MockTransport(respond)
+
+    hue = place("h", "Hoàng Thành", ["castle"])  # at 16, 107
+    far = await WikipediaImages(transport=handler(21.03)).enrich([hue])  # ~560 km north
+    assert far[0].photo is None or "citadel.jpg" not in far[0].photo.url
+    near = await WikipediaImages(transport=handler(16.01)).enrich([hue])
+    assert near[0].photo.url == "https://upload.wikimedia.org/citadel.jpg"

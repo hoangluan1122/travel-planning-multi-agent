@@ -22,6 +22,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.agents.budget import BudgetAgent
+from app.agents.day_route import shorten_routes
 from app.agents.rule_scheduler import rule_draft
 from app.agents.self_check import review_draft
 from app.core.models import (
@@ -39,6 +40,7 @@ from app.core.models import (
     WeatherResult,
 )
 from app.memory.store import StoreError
+from app.trust.policy import Resource, Subject, authorize, require
 
 logger = logging.getLogger(__name__)
 SESSION_COOKIE = "tm_session"
@@ -116,6 +118,11 @@ class ContactMessage(Model):
 
 class MessageUpdate(Model):
     status: Literal["new", "done"]
+
+
+class TripShare(Model):
+    email: str = Field(max_length=254)
+    role: Literal["viewer", "editor"] = "viewer"
 
 
 class Forgot(Model):
@@ -270,11 +277,22 @@ def create_accounts_router(store, settings, mailer=None):
         user, _ = await session_from(request, credentials, store)
         return user
 
-    # Dependency: bắt buộc là admin (403 nếu không).
+    # Dependency: bắt buộc có quyền vào trang quản trị (403 nếu không), theo policies.json.
     async def admin_user(user=Depends(current_user)):
-        if user["role"] != "admin":
-            raise HTTPException(403, "Chỉ quản trị viên mới dùng được chức năng này.")
+        require(Subject.of(user), "admin:access", message="Chỉ quản trị viên mới dùng được chức năng này.")
         return user
+
+    # Kiểm tra quyền trên một chuyến đi. Ai không được xem thì nhận 404 (không biết chuyến đi có tồn tại);
+    # được xem mà không được làm việc khác thì nhận 403.
+    async def trip_guard(user, trip_id, action):
+        """(trip access attributes, the user's relation: owner/editor/viewer) after policy checks."""
+        access = await run(store.trip_access, trip_id)
+        subject, resource = Subject.of(user), Resource("trip", access)
+        require(subject, "trip:read", resource, hide=True, message="Không tìm thấy chuyến đi.")
+        if action != "trip:read":
+            require(subject, action, resource)
+        relation = "owner" if access["owner_id"] == user["id"] else access["shares"].get(user["id"], "admin")
+        return access, relation
 
     # Đếm số lần thử theo (địa chỉ IP, email) trong cửa sổ 15 phút.
     def throttle(request, email):
@@ -367,7 +385,8 @@ def create_accounts_router(store, settings, mailer=None):
     # --- Chuyến đi đã lưu ---
     @router.get("/me/trips")
     async def my_trips(user=Depends(current_user)):
-        return await run(store.trips, user["id"])
+        own = [t | {"access": "owner"} for t in await run(store.trips, user["id"])]
+        return own + await run(store.shared_trips, user["id"])
 
     @router.post("/me/trips")
     async def save_trip(data: TripSave, user=Depends(current_user)):
@@ -386,16 +405,19 @@ def create_accounts_router(store, settings, mailer=None):
 
     @router.get("/me/trips/{trip_id}")
     async def get_trip(trip_id: str, user=Depends(current_user)):
-        return await run(store.trip, user["id"], trip_id)
+        access, relation = await trip_guard(user, trip_id, "trip:read")
+        return await run(store.trip, access["owner_id"], trip_id) | {"access": relation}
 
     # Sửa lịch: kiểm tra lại toàn bộ lịch và tính lại chi phí trước khi lưu.
     @router.patch("/me/trips/{trip_id}")
     async def edit_trip(trip_id: str, data: TripEdit, user=Depends(current_user)):
+        access, relation = await trip_guard(user, trip_id, "trip:edit")
+        owner = access["owner_id"]
         changes_plan = (data.draft is not None or data.start_date or data.auto_arrange or data.user_costs is not None
                         or data.travel_style is not None)
         if not changes_plan:
-            return await run(store.update_trip, user["id"], trip_id, data.title)
-        trip = await run(store.trip, user["id"], trip_id)
+            return await run(store.update_trip, owner, trip_id, data.title) | {"access": relation}
+        trip = await run(store.trip, owner, trip_id)
         request, result = dict(trip["request"]), dict(trip["result"])
         if data.travel_style is not None:
             request["travel_style"] = data.travel_style
@@ -419,8 +441,8 @@ def create_accounts_router(store, settings, mailer=None):
             raise HTTPException(400, "Chỉ thêm được địa điểm trong danh sách yêu thích.")
         if data.auto_arrange:
             trip_model = trip_for(request)
-            draft = rule_draft(trip_model, PlaceResult(places=[Place.model_validate(p) for p in result["places"]]),
-                               weather)
+            places = [Place.model_validate(p) for p in result["places"]]
+            draft = shorten_routes(rule_draft(trip_model, PlaceResult(places=places), weather), places)
             scheduled_by = "rules"
         try:
             budget_input, kept = edited_result(request, result, draft, [favorites[p] for p in data.added_place_ids])
@@ -437,11 +459,30 @@ def create_accounts_router(store, settings, mailer=None):
         result.update(draft=draft.model_dump(mode="json"), places=[p.model_dump(mode="json") for p in kept],
                       budget=budget.model_dump(mode="json"), self_check=report.model_dump(mode="json"), edited=True,
                       user_costs=[c.model_dump() for c in costs])
-        return await run(store.update_trip, user["id"], trip_id, data.title, result, request)
+        return await run(store.update_trip, owner, trip_id, data.title, result, request) | {"access": relation}
 
     @router.delete("/me/trips/{trip_id}")
     async def delete_trip(trip_id: str, user=Depends(current_user)):
-        await run(store.delete_trip, user["id"], trip_id)
+        access, _ = await trip_guard(user, trip_id, "trip:delete")
+        await run(store.delete_trip, access["owner_id"], trip_id)
+        return {"ok": True}
+
+    # --- Chia sẻ chuyến đi với bạn đồng hành (ReBAC) ---
+    @router.get("/me/trips/{trip_id}/shares")
+    async def trip_shares(trip_id: str, user=Depends(current_user)):
+        await trip_guard(user, trip_id, "trip:read")
+        return await run(store.trip_shares, trip_id)
+
+    @router.post("/me/trips/{trip_id}/shares")
+    async def share_trip(trip_id: str, data: TripShare, user=Depends(current_user)):
+        await trip_guard(user, trip_id, "trip:share")
+        return await run(store.share_trip, user["id"], trip_id, data.email, data.role)
+
+    # Chủ chuyến đi bỏ chia sẻ với một người; người được chia sẻ tự rời chuyến đi.
+    @router.delete("/me/trips/{trip_id}/shares/{user_id}")
+    async def unshare_trip(trip_id: str, user_id: str, user=Depends(current_user)):
+        await trip_guard(user, trip_id, "trip:leave" if user_id == user["id"] else "trip:share")
+        await run(store.unshare_trip, user["id"], trip_id, user_id)
         return {"ok": True}
 
     # --- chats -----------------------------------------------------------------------------
@@ -470,19 +511,20 @@ def create_accounts_router(store, settings, mailer=None):
     async def favorites(user=Depends(current_user)):
         return await run(store.favorites, user["id"])
 
-    @router.put("/me/favorites/{place_id}")
+    @router.put("/me/favorites/{place_id:path}")
     async def add_favorite(place_id: str, user=Depends(current_user)):
         await run(store.set_favorite, user["id"], place_id, True)
         return {"ok": True}
 
-    @router.delete("/me/favorites/{place_id}")
+    @router.delete("/me/favorites/{place_id:path}")
     async def remove_favorite(place_id: str, user=Depends(current_user)):
         await run(store.set_favorite, user["id"], place_id, False)
         return {"ok": True}
 
-    @router.get("/places/{place_id}")
+    @router.get("/places/{place_id:path}")
     async def place_page(place_id: str, user=Depends(optional_user)):
-        return await run(store.place, place_id, user)
+        see_hidden = authorize(Subject.of(user), "place:read_hidden").allowed
+        return await run(store.place, place_id, user, see_hidden)
 
     # --- reviews -------------------------------------------------------------------------
 
@@ -490,11 +532,11 @@ def create_accounts_router(store, settings, mailer=None):
     async def my_reviews(user=Depends(current_user)):
         return await run(store.my_reviews, user["id"])
 
-    @router.put("/places/{place_id}/review")
+    @router.put("/places/{place_id:path}/review")
     async def write_review(place_id: str, data: ReviewIn, user=Depends(current_user)):
         return await run(store.upsert_review, user["id"], place_id, data.rating, data.text)
 
-    @router.delete("/places/{place_id}/review")
+    @router.delete("/places/{place_id:path}/review")
     async def delete_review(place_id: str, user=Depends(current_user)):
         await run(store.delete_review, user["id"], place_id)
         return {"ok": True}
@@ -532,7 +574,7 @@ def create_accounts_router(store, settings, mailer=None):
     async def admin_places(q: str = "", hidden: bool | None = None, admin=Depends(admin_user)):
         return await run(store.admin_places, q[:100], hidden)
 
-    @router.patch("/admin/places/{place_id}")
+    @router.patch("/admin/places/{place_id:path}")
     async def update_place(place_id: str, data: PlaceAdminUpdate, admin=Depends(admin_user)):
         return await run(store.admin_update_place, admin["id"], place_id, data.hidden, data.admin_note)
 

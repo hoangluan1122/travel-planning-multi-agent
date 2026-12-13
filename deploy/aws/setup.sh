@@ -7,7 +7,7 @@
 #
 # Lần đầu: tạo /opt/travelmate/.env rồi dừng để bạn điền khoá (nano). Chạy lại lệnh trên để khởi động.
 # Chạy lại bao nhiêu lần cũng được: chỉ cập nhật file cấu hình, không ghi đè .env.
-# Hướng dẫn đầy đủ: docs/deploy-aws.md.
+# Hướng dẫn đầy đủ: docs/trien-khai/aws.md.
 set -euo pipefail
 
 RAW="${TRAVELMATE_RAW:-https://raw.githubusercontent.com/hoangluan1122/travel-planning-multi-agent/main/deploy/aws}"
@@ -50,6 +50,7 @@ if [ ! -f "$DIR/.env" ]; then
 # Điền 2 dòng trống bên dưới (GOOGLE_API_KEY, TRAVELMATE_DATABASE_URL) rồi chạy lại: sudo bash setup.sh
 GOOGLE_API_KEY=
 TRAVELMATE_DATABASE_URL=
+# Nên điền (giống Render): trang Điều khoản/Liên hệ hiện tên và email này.
 TRAVELMATE_ADMIN_EMAIL=
 TRAVELMATE_OPERATOR_NAME=
 TRAVELMATE_CONTACT_EMAIL=
@@ -71,6 +72,10 @@ fi
 if grep -Eq '^(GOOGLE_API_KEY|TRAVELMATE_DATABASE_URL)=$' "$DIR/.env"; then
   echo "Còn thiếu GOOGLE_API_KEY hoặc TRAVELMATE_DATABASE_URL trong $DIR/.env: sudo nano $DIR/.env"
   exit 1
+fi
+# Không bắt buộc, nhưng để trống thì trang Điều khoản/Quyền riêng tư/Liên hệ không có tên và email người vận hành.
+if grep -Eq '^(TRAVELMATE_OPERATOR_NAME|TRAVELMATE_CONTACT_EMAIL)=$' "$DIR/.env"; then
+  echo "Lưu ý: TRAVELMATE_OPERATOR_NAME hoặc TRAVELMATE_CONTACT_EMAIL đang trống. Điền giống Render: sudo nano $DIR/.env"
 fi
 # Đổi địa chỉ (ví dụ sang tên miền riêng) thì đổi luôn TRAVELMATE_PUBLIC_URL.
 sed -i "s#^TRAVELMATE_PUBLIC_URL=.*#TRAVELMATE_PUBLIC_URL=https://$SITE#" "$DIR/.env"

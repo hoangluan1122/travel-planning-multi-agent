@@ -1,10 +1,10 @@
 param(
     [ValidateRange(1024, 65535)][int]$Port = 8001,
-    [ValidateSet('tool_workflow', 'adk_llm')][string]$Mode = 'tool_workflow'
+    [ValidateSet('tool_workflow', 'maf_llm')][string]$Mode = 'tool_workflow'
 )
 
 $previousLivePlaceMode = $env:LIVE_PLACE_MODE
-Push-Location -LiteralPath $PSScriptRoot
+Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)  # run from travelmate/, one level above scripts/
 try {
     $env:LIVE_PLACE_MODE = $Mode
     Write-Host "Place Agent: http://127.0.0.1:$Port/ (engine: $Mode)"

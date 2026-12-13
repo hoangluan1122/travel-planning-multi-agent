@@ -28,6 +28,7 @@ from app.services import build_services
 from app.settings import Settings
 from app.tools.places.provider_wrappers import CachingProvider, HidingProvider
 from app.trust.accounts import create_accounts_router
+from app.trust.policy import load_policies
 
 # Older code and tests import these from app.main.
 # Giữ các tên cũ để code và test cũ vẫn viết được `from app.main import ...`.
@@ -39,6 +40,8 @@ __all__ = ["CachingProvider", "HidingProvider", "Settings", "build_services", "c
 def create_app(settings=None, orchestrator=None, provider=None, chat=None, store=None):
     """The FastAPI app. Tests pass their own orchestrator, provider, chat or store."""
     settings = settings or Settings()
+    # Đọc và kiểm tra policies.json ngay khi dựng ứng dụng: file sai thì dừng ở đây, không đợi yêu cầu đầu tiên.
+    load_policies()
     configure_telemetry(settings.travelmate_telemetry, "travelmate-api")
     # Cơ sở dữ liệu sản phẩm: PostgreSQL nếu có TRAVELMATE_DATABASE_URL, không thì một file SQLite.
     if store is None:
@@ -53,6 +56,12 @@ def create_app(settings=None, orchestrator=None, provider=None, chat=None, store
     jobs = PlanJobs()
 
     app = FastAPI(title="TravelMate API", version="0.1.0")
+    # Lỗi nhập liệu bằng tiếng Việt, có tên trường dễ hiểu (app/api/errors.py).
+    from fastapi.exceptions import RequestValidationError
+
+    from app.api.errors import validation_error
+
+    app.add_exception_handler(RequestValidationError, validation_error)
     # Lưu vào app.state để test và các phần khác lấy ra được.
     app.state.services, app.state.chat, app.state.store, app.state.plan_jobs = services, services.chat, store, jobs
 
@@ -60,7 +69,10 @@ def create_app(settings=None, orchestrator=None, provider=None, chat=None, store
     deps = ApiDeps(services.settings, store)
     # Gắn từng nhóm endpoint. Thứ tự có ý nghĩa: /api/v1/places/photo phải đứng trước /api/v1/places/{id}
     # của nhóm tài khoản.
-    app.include_router(create_plans_router(deps, services.provider, services.orchestrator, jobs, services.photos))
+    from app.specialists.routing import OSRMProvider
+
+    roads = OSRMProvider() if services.settings.travelmate_mode == "live" else None  # demo: no network
+    app.include_router(create_plans_router(deps, services.provider, services.orchestrator, jobs, services.photos, roads))
     app.include_router(create_chat_router(deps, services.chat))
     app.include_router(create_accounts_router(store, services.settings))
     app.include_router(create_a2a_router(services.chat, services.settings.travelmate_api_token))

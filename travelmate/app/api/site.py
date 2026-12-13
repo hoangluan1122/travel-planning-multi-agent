@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
 from app.api.deps import ApiDeps, Credentials
+from app.trust.policy import Subject, authorize
 
 # Thư mục frontend/ nằm cạnh thư mục app/.
 FRONTEND = Path(__file__).resolve().parent.parent.parent / "frontend"
@@ -78,7 +79,7 @@ def create_site_router(deps: ApiDeps):
             "mode": settings.travelmate_mode,
             "token_required": bool(settings.travelmate_api_token),
             "place_provider": None if settings.travelmate_mode == "demo" else settings.travelmate_place_provider,
-            "agent_engine": settings.agent_engine,
+            "agent_engine": "maf",
             "orchestrator": settings.travelmate_orchestrator,
             "accounts": True,
             "database": store.backend,
@@ -97,7 +98,7 @@ def create_site_router(deps: ApiDeps):
             "signup_open": settings.travelmate_signup_open,
         }
 
-    # Số lượt AI đã dùng hôm nay; admin không bị giới hạn (limit None).
+    # Số lượt AI đã dùng hôm nay; ai có quyền ai:unlimited (admin) không bị giới hạn (limit None).
     @router.get("/api/v1/me/usage")
     async def my_usage(request: Request, credentials: Credentials):
         """Today's AI uses of the signed-in user and their limits (None: not limited)."""
@@ -105,9 +106,9 @@ def create_site_router(deps: ApiDeps):
         if user is None:
             raise HTTPException(401, "Bạn cần đăng nhập, hoặc phiên đăng nhập đã hết hạn.")
         used = await asyncio.to_thread(store.usage_today, user["id"])
-        admin = user["role"] == "admin"
+        unlimited = authorize(Subject.of(user), "ai:unlimited").allowed
         return {kind: {"used": used.get(kind, 0),
-                       "limit": None if admin or not deps.daily_limit(kind) else deps.daily_limit(kind)}
+                       "limit": None if unlimited or not deps.daily_limit(kind) else deps.daily_limit(kind)}
                 for kind in ("plan", "chat")}
 
     # Trang chủ và mọi màn hình: cùng một file HTML, khác phần SEO.

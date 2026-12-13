@@ -61,6 +61,36 @@ TAGS = {
         "leisure:nature_reserve",
     },
 }
+# Nominatim (live OpenStreetMap search) finds places of a kind by English phrase; results are then kept
+# only if their tag is in TAGS[category], exactly as for Photon.
+NOMINATIM_PHRASES = {
+    "restaurant": ("restaurant", "cafe", "fast food"),
+    "hotel": ("hotel", "guest house", "hostel"),
+    "attraction": ("tourist attraction", "museum", "viewpoint", "park"),
+    "heritage": ("tomb", "temple", "archaeological site"),
+}
+# OpenStreetMap marks a place that stopped trading or was demolished with a lifecycle prefix or end date.
+LIFECYCLE_PREFIXES = ("disused:", "abandoned:", "was:", "demolished:", "razed:", "removed:")
+
+
+# Nơi đã đóng cửa, bỏ hoang hoặc bị phá theo thẻ OpenStreetMap thì không đưa vào kết quả.
+def closed_for_good(tags, today=None):
+    """True for a place OpenStreetMap records as closed: lifecycle-prefixed tags, opening_hours=closed/off,
+    or an end_date that has passed (a full date, or a year before this one)."""
+    from datetime import date
+
+    today = today or date.today()
+    if any(str(k).startswith(LIFECYCLE_PREFIXES) for k in tags):
+        return True
+    if str(tags.get("opening_hours", "")).strip().lower() in {"closed", "off"}:
+        return True
+    end = str(tags.get("end_date", "")).strip()
+    try:
+        return date.fromisoformat(end[:10]) <= today if len(end) >= 10 else end[:4].isdigit() and int(end[:4]) < today.year
+    except ValueError:
+        return False
+
+
 # Keyword searches for a named sight. Photon indexes each feature under one tag, often not
 # the sight tag: Văn Miếu – Quốc Tử Giám is landuse=religious, Ngũ Hành Sơn natural=wood,
 # Tràng An's boat-tour area building=yes. Too broad for a nearby list, but fine once the
@@ -249,7 +279,8 @@ class PublicGeoClient:
                     transport=self.transport,
                     timeout=httpx.Timeout(timeout, connect=5),
                     follow_redirects=False,
-                    headers={"User-Agent": "TravelMateResearch/0.3", "Accept": "application/json"},
+                    headers={"User-Agent": "TravelMate/0.4 (+https://github.com/hoangluan1122/travel-planning-multi-agent)",
+                         "Accept": "application/json"},
                 ) as client:
                     async with client.stream("GET", url, params=list(params)) as response:
                         if response.status_code == 429:
@@ -268,7 +299,8 @@ class PublicGeoClient:
                             if len(content) > 1_000_000:
                                 raise ValueError("Source response too large")
                 payload = json.loads(content)
-                if not isinstance(payload, dict) or payload.get("error"):
+                # Photon and Overpass answer an object, Nominatim a list.
+                if not isinstance(payload, (dict, list)) or (isinstance(payload, dict) and payload.get("error")):
                     raise ValueError("Invalid source payload")
             except httpx.TimeoutException:
                 # A server that hangs (Photon at capacity) would make every later search wait
@@ -292,11 +324,13 @@ class GeoPlaceService:
         photon_url="https://photon.komoot.io",
         geocoding_url="https://geocoding-api.open-meteo.com/v1/search",
         overpass_url="https://overpass-api.de/api/interpreter",
+        nominatim_url="https://nominatim.openstreetmap.org",
     ):
         self.client = client or PublicGeoClient()
         self.photon_url = photon_url.rstrip("/")
         self.geocoding_url = geocoding_url
         self.overpass_url = overpass_url
+        self.nominatim_url = nominatim_url.rstrip("/")
 
     # Danh thắng có tên quanh điểm đến (Overpass), gần nhất trước.
     async def landmarks(self, location, radius_m, keyword=""):
@@ -645,6 +679,14 @@ class GeoPlaceService:
     async def discover(self, location, category, radius_m, keyword=""):
         if location.scope != "nearby":
             return await self.discover_region(location, category, keyword)
+        try:
+            return await self.discover_photon(location, category, radius_m, keyword)
+        except (AgentError, TimeoutError):
+            # Photon (a public demo server) is often at capacity: the same search on live OpenStreetMap.
+            return await self.discover_nominatim(location, category, radius_m, keyword)
+
+    # Photon: nhanh, nhưng là máy chủ công cộng hay quá tải.
+    async def discover_photon(self, location, category, radius_m, keyword=""):
         params = [("lat", str(location.latitude)), ("lon", str(location.longitude)), ("limit", "50")]
         params += [("osm_tag", tag) for tag in sorted(TAGS[category])]
         if keyword:
@@ -694,6 +736,72 @@ class GeoPlaceService:
                 skipped += 1
         results.sort(key=lambda p: (metadata[p.id].distance_m, normalized(p.name), p.id))
         return results, metadata, skipped
+
+    # Nominatim: tìm trên dữ liệu OpenStreetMap đang chạy (cập nhật từng phút), trong khung quanh điểm đến.
+    async def discover_nominatim(self, location, category, radius_m, keyword=""):
+        """Places of a category around a locality from Nominatim (live OSM): by keyword, or by the category's phrases.
+
+        Same rules as Photon: the tag must be one of TAGS[category], within radius_m, a name, and not
+        recorded as closed. At most 1 request a second (Nominatim's usage policy; the client spaces them).
+        """
+        dy = radius_m / 111_320
+        dx = dy / max(0.1, math.cos(math.radians(location.latitude)))
+        box = f"{location.longitude - dx},{location.latitude + dy},{location.longitude + dx},{location.latitude - dy}"
+        results, metadata, skipped = [], {}, 0
+        for phrase in ([keyword] if keyword else NOMINATIM_PHRASES.get(category, ())):
+            params = [("q", phrase), ("format", "jsonv2"), ("viewbox", box), ("bounded", "1"), ("limit", "40"),
+                      ("extratags", "1"), ("addressdetails", "1"), ("accept-language", "vi"), ("countrycodes", "vn")]
+            payload, stamp, cache, retrieval = await self.client.get(self.nominatim_url + "/search", params, ttl=600)
+            for item in payload if isinstance(payload, list) else []:
+                try:
+                    place, info = self.parse_nominatim(item, category, location, radius_m, stamp, cache, retrieval)
+                except (KeyError, TypeError, ValueError):
+                    skipped += 1
+                    continue
+                if place is not None and place.id not in metadata:
+                    results.append(place)
+                    metadata[place.id] = info
+        results.sort(key=lambda p: (metadata[p.id].distance_m, normalized(p.name), p.id))
+        return results, metadata, skipped
+
+    def parse_nominatim(self, item, category, location, radius_m, stamp, cache, retrieval):
+        if f"{item['category']}:{item['type']}" not in TAGS[category]:
+            return None, None
+        tags = item.get("extratags") or {}
+        name = item.get("name")
+        if not isinstance(name, str) or not name.strip() or closed_for_good(tags):
+            return None, None
+        lat, lon = float(item["lat"]), float(item["lon"])
+        distance = distance_m((location.latitude, location.longitude), (lat, lon))
+        if distance > radius_m:
+            return None, None
+        kind = item["osm_type"]
+        identity = int(item["osm_id"])
+        if kind not in {"node", "way", "relation"} or identity <= 0:
+            raise ValueError("Invalid OSM identity")
+        url = f"https://www.openstreetmap.org/{kind}/{identity}"
+        address = item.get("address") or {}
+        parts = [address.get(k) for k in ["house_number", "road", "suburb", "city", "state", "country"]]
+        text = ", ".join(dict.fromkeys(p.strip() for p in parts if isinstance(p, str) and p.strip()))
+        try:
+            website = safe_web_url(tags.get("website") or tags.get("contact:website"))
+        except ValueError:
+            website = None
+        opening = tags.get("opening_hours") if isinstance(tags.get("opening_hours"), str) else None
+        place = Place(
+            id=f"osm:{kind}/{identity}", name=name, address=text, latitude=lat, longitude=lon,
+            source="osm_nominatim", source_url=url, attribution=ATTRIBUTION, fetched_at=stamp,
+            types=[item["type"]], coordinate_kind="point" if kind == "node" else "geometry_center",
+            website_url=website, opening_hours_raw=opening,
+            field_sources={field: url for field in ["name", "latitude", "longitude", "types"]}
+            | ({"address": url} if text else {}) | ({"website_url": url} if website else {})
+            | ({"opening_hours_raw": url} if opening else {}),
+        )
+        phone = tags.get("phone") or tags.get("contact:phone")
+        return place, PlaceMetadata(
+            distance_m=distance, address_precision="street" if address.get("road") else "locality_only" if text else "missing",
+            retrieval_url=retrieval, cache_hit=cache, phone=phone if isinstance(phone, str) else None,
+        )
 
     # Tìm trong cả một tỉnh: chia tỉnh thành vài ô và tìm từng ô (lấy mẫu, không duyệt hết).
     async def discover_region(self, location, category, keyword):

@@ -19,6 +19,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.memory.store import VIETNAM
 from app.trust.accounts import session_from
+from app.trust.policy import OPERATOR, Subject, authorize, require
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +75,7 @@ class ApiDeps:
             return
         user, _ = await session_from(request, credentials, self.store)
         if user is None:
-            raise HTTPException(401, "Invalid API token")
+            raise HTTPException(401, "Bạn cần đăng nhập để dùng chức năng này.")
 
     # Phiên đăng nhập đọc từ cookie HttpOnly hoặc Bearer token.
     async def user(self, request, credentials):
@@ -107,10 +108,14 @@ class ApiDeps:
         Raises 429 when today's uses are spent. Uses are counted after success (charge()).
         """
         limit = self.daily_limit(kind)
-        if not limit or self.is_operator(credentials):
+        if not limit:
+            return None
+        if self.is_operator(credentials):
+            # The operator has no account to charge; policies.json still decides (rule operator-ai).
+            require(OPERATOR, "ai:unlimited")
             return None
         user = await self.user(request, credentials)
-        if user is None or user["role"] == "admin":
+        if user is None or authorize(Subject.of(user), "ai:unlimited").allowed:
             return None
         used = (await asyncio.to_thread(self.store.usage_today, user["id"])).get(kind, 0)
         if used >= limit:

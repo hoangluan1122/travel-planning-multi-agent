@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS trips (
     request TEXT NOT NULL, result TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL, updated_at DOUBLE PRECISION NOT NULL
 );
 CREATE INDEX IF NOT EXISTS trips_by_user ON trips(user_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS trip_shares (
+    trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('viewer', 'editor')), created_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (trip_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS trip_shares_by_user ON trip_shares(user_id);
 CREATE TABLE IF NOT EXISTS places (
     id TEXT PRIMARY KEY, data TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, admin_note TEXT NOT NULL DEFAULT '',
     first_seen DOUBLE PRECISION NOT NULL, last_seen DOUBLE PRECISION NOT NULL
@@ -379,10 +385,10 @@ class Store:
             return {r["id"] for r in db.execute("SELECT id FROM places WHERE hidden = 1")}
 
     # Trang địa điểm: thông tin, điểm đánh giá, các đánh giá đã duyệt.
-    def place(self, place_id, viewer=None):
+    def place(self, place_id, viewer=None, see_hidden=False):
         with closing(self.connect()) as db:
             row = db.execute("SELECT * FROM places WHERE id = ?", (place_id,)).fetchone()
-            if row is None or (row["hidden"] and (viewer or {}).get("role") != "admin"):
+            if row is None or (row["hidden"] and not see_hidden):
                 raise StoreError("Không tìm thấy địa điểm.", 404)
             stats = db.execute("SELECT COUNT(*) AS n, AVG(rating) AS avg FROM reviews "
                                "WHERE place_id = ? AND status = 'approved'", (place_id,)).fetchone()
@@ -478,6 +484,59 @@ class Store:
         with closing(self.connect()) as db, db:
             if db.execute("DELETE FROM trips WHERE id = ? AND user_id = ?", (trip_id, user_id)).rowcount == 0:
                 raise StoreError("Không tìm thấy chuyến đi.", 404)
+
+    # --- trip sharing (ReBAC: who is related to a trip, and how) ----------------------------
+
+    # Những gì phân quyền cần biết về một chuyến đi: chủ, ngày kết thúc, ai được chia sẻ với vai trò gì.
+    def trip_access(self, trip_id):
+        """{owner_id, end_date, shares: {user_id: role}} for app/trust/policy.py; 404 if no such trip."""
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT user_id, request FROM trips WHERE id = ?", (trip_id,)).fetchone()
+            if row is None:
+                raise StoreError("Không tìm thấy chuyến đi.", 404)
+            shares = db.execute("SELECT user_id, role FROM trip_shares WHERE trip_id = ?", (trip_id,)).fetchall()
+        return {"owner_id": row["user_id"], "end_date": json.loads(row["request"]).get("end_date"),
+                "shares": {s["user_id"]: s["role"] for s in shares}}
+
+    def trip_shares(self, trip_id):
+        with closing(self.connect()) as db:
+            rows = db.execute(
+                "SELECT users.id, users.email, users.name, trip_shares.role FROM trip_shares "
+                "JOIN users ON users.id = trip_shares.user_id WHERE trip_id = ? ORDER BY trip_shares.created_at",
+                (trip_id,)).fetchall()
+        return [{"user_id": r["id"], "email": r["email"], "name": r["name"], "role": r["role"]} for r in rows]
+
+    # Mời một người (theo email đã đăng ký) xem hoặc cùng sửa chuyến đi; mời lại thì đổi vai trò.
+    def share_trip(self, actor_id, trip_id, email, role):
+        with closing(self.connect()) as db, db:
+            trip = db.execute("SELECT user_id FROM trips WHERE id = ?", (trip_id,)).fetchone()
+            if trip is None:
+                raise StoreError("Không tìm thấy chuyến đi.", 404)
+            user = db.execute("SELECT id FROM users WHERE email = ?", (email.strip().casefold(),)).fetchone()
+            if user is None:
+                raise StoreError("Chưa có tài khoản nào dùng email này.", 404)
+            if user["id"] == trip["user_id"]:
+                raise StoreError("Đây là chủ chuyến đi.", 400)
+            db.execute("DELETE FROM trip_shares WHERE trip_id = ? AND user_id = ?", (trip_id, user["id"]))
+            db.execute("INSERT INTO trip_shares (trip_id, user_id, role, created_at) VALUES (?, ?, ?, ?)",
+                       (trip_id, user["id"], role, time.time()))
+            self.audit(db, actor_id, f"share_trip:{role}", f"{trip_id}:{user['id']}")
+        return self.trip_shares(trip_id)
+
+    def unshare_trip(self, actor_id, trip_id, user_id):
+        with closing(self.connect()) as db, db:
+            if db.execute("DELETE FROM trip_shares WHERE trip_id = ? AND user_id = ?", (trip_id, user_id)).rowcount == 0:
+                raise StoreError("Người này không được chia sẻ chuyến đi.", 404)
+            self.audit(db, actor_id, "unshare_trip", f"{trip_id}:{user_id}")
+
+    # Chuyến đi người khác chia sẻ với user_id.
+    def shared_trips(self, user_id):
+        with closing(self.connect()) as db:
+            rows = db.execute(
+                "SELECT trips.*, trip_shares.role AS share_role, users.name AS owner_name FROM trip_shares "
+                "JOIN trips ON trips.id = trip_shares.trip_id JOIN users ON users.id = trips.user_id "
+                "WHERE trip_shares.user_id = ? ORDER BY trips.updated_at DESC", (user_id,)).fetchall()
+        return [self.trip_view(r, full=False) | {"access": r["share_role"], "owner_name": r["owner_name"]} for r in rows]
 
     # --- chats --------------------------------------------------------------------------------
 
@@ -686,7 +745,7 @@ class Store:
             if admin_note is not None:
                 db.execute("UPDATE places SET admin_note = ? WHERE id = ?", (admin_note.strip(), place_id))
                 self.audit(db, actor_id, "note_place", place_id)
-        return self.place(place_id, {"role": "admin", "id": actor_id})
+        return self.place(place_id, {"role": "admin", "id": actor_id}, see_hidden=True)
 
     # Các đánh giá bị báo cáo đang chờ admin xem.
     def moderation_queue(self):

@@ -1,7 +1,7 @@
 # Chạy TravelMate trên AWS EC2 (Render làm dự phòng)
 
 Trang chính chạy trên một máy ảo **EC2 t3.micro** của AWS, trả bằng tín dụng của gói miễn phí.
-Render (xem [deploy.md](deploy.md)) vẫn chạy song song từ cùng nhánh `main`, cùng cơ sở dữ liệu Neon:
+Render (xem [deploy.md](render.md)) vẫn chạy song song từ cùng nhánh `main`, cùng cơ sở dữ liệu Neon:
 hai trang dùng chung tài khoản và chuyến đi, trang nào hỏng thì dùng trang kia.
 
 ```mermaid
@@ -101,7 +101,7 @@ sudo nano /opt/travelmate/.env
 |---|---|
 | `GOOGLE_API_KEY` | Khoá Gemini (giống trên Render) |
 | `TRAVELMATE_DATABASE_URL` | Chuỗi kết nối Neon (giống trên Render) để hai trang dùng chung dữ liệu |
-| `TRAVELMATE_ADMIN_EMAIL`, `TRAVELMATE_OPERATOR_NAME`, `TRAVELMATE_CONTACT_EMAIL` | Như trên Render (có thể để trống) |
+| `TRAVELMATE_ADMIN_EMAIL`, `TRAVELMATE_OPERATOR_NAME`, `TRAVELMATE_CONTACT_EMAIL` | Điền giống Render. Để trống thì trang Điều khoản, Quyền riêng tư và Liên hệ không có tên và email người vận hành |
 
 `TRAVELMATE_API_TOKEN` được tạo ngẫu nhiên ngay trên máy; `TRAVELMATE_PUBLIC_URL` được điền sẵn.
 Lưu bằng `Ctrl+O`, `Enter`, thoát bằng `Ctrl+X`, rồi chạy lại:
@@ -156,4 +156,9 @@ Script đổi địa chỉ Caddy và `TRAVELMATE_PUBLIC_URL`, Caddy tự xin ch�
 - **Trang không mở được, `…/health` lỗi**: xem log app. Nếu app báo thiếu khoá thì kiểm tra `.env`.
 - **Caddy báo không xin được chứng chỉ**: kiểm tra security group có mở cổng 80 và 443 cho `0.0.0.0/0`.
 - **Máy chậm hoặc treo**: `free -h` xem bộ nhớ; tắt bật lại máy từ Console.
+- **Trang Điều khoản/Liên hệ không có tên và email người vận hành** (Render thì có): trên Render hai biến
+  `TRAVELMATE_OPERATOR_NAME`, `TRAVELMATE_CONTACT_EMAIL` được nhập tay trong dashboard (`sync: false`, không nằm
+  trong repo), còn `setup.sh` tạo `.env` với hai dòng này để trống. Sửa: `sudo nano /opt/travelmate/.env`, điền
+  hai dòng giống Render, rồi `sudo /opt/travelmate/update.sh`. Kiểm tra: `curl -s https://<địa chỉ>/api/v1/site`
+  phải thấy `operator_name` và `contact_email` khác rỗng. Từ nay `setup.sh` cũng in lưu ý khi hai dòng này trống.
 - **Trang AWS hỏng hẳn**: trang Render vẫn chạy; đổi lại `TRAVELMATE_URL` của repo sang Render để tiếp tục được canh.

@@ -7,7 +7,7 @@ Backend FastAPI, các agent và giao diện thử nghiệm cho hệ thống lậ
 Chạy các lệnh sau trong thư mục `travelmate`:
 
 ```powershell
-uv sync --extra dev --extra ai --extra browser
+uv sync --extra dev --extra maf --extra browser
 ```
 
 Chỉ tạo `.env` từ `.env.example` khi cần cấu hình khóa API; không commit `.env`.
@@ -17,7 +17,7 @@ Chỉ tạo `.env` từ `.env.example` khi cần cấu hình khóa API; không c
 Nhập điểm đến trên web, nhận lịch trình từ **địa điểm thật** (OpenStreetMap/Photon),
 **thời tiết thật** (Open-Meteo) và lịch do **Gemini** lập. Không cần Google Maps key.
 
-1. Cài đặt: `uv sync --extra dev --extra ai --extra browser --extra maf`
+1. Cài đặt: `uv sync --extra dev --extra maf --extra browser`
 2. Tạo `.env` từ `.env.example`, rồi đặt:
 
    ```dotenv
@@ -25,7 +25,6 @@ Nhập điểm đến trên web, nhận lịch trình từ **địa điểm th�
    TRAVELMATE_API_TOKEN=<chuỗi ngẫu nhiên bất kỳ>
    TRAVELMATE_MODE=live
    TRAVELMATE_PLACE_PROVIDER=open_data
-   AGENT_ENGINE=maf
    TRAVELMATE_ORCHESTRATOR=planning
    TRAVELMATE_AGENT_TIMEOUT=120
    ```
@@ -45,11 +44,11 @@ chọn địa danh khớp nhất và báo rõ trong cảnh báo; chưa có giờ
 
 Màn hình **Trợ lý AI** (`?view=chat`) gọi `POST /api/v1/chat`: một trợ lý điều phối đọc câu hỏi
 rồi chuyển cho chuyên gia địa điểm, lịch trình, chi phí hoặc thời tiết, nhớ thông tin chuyến đi
-qua các lượt. Chi tiết và kết quả chạy thật: [`docs/multi-agent.md`](../docs/multi-agent.md).
+qua các lượt. Chi tiết và kết quả chạy thật: [`docs/kien-truc/multi-agent.md`](../docs/kien-truc/multi-agent.md).
 
 Câu hỏi về một địa danh (lịch sử, giá vé, giờ mở cửa, đi lại) đi tới **Hướng dẫn viên**
 (Agentic RAG): agent tự tìm trong Wikipedia, Wikivoyage và bảng giá vé, trả lời kèm nguồn, và
-không được ghi con số nào không có trong nguồn. Xem [`docs/agentic-rag.md`](../docs/agentic-rag.md).
+không được ghi con số nào không có trong nguồn. Xem [`docs/kien-truc/agentic-rag.md`](../docs/kien-truc/agentic-rag.md).
 
 ## Đưa lên Internet
 
@@ -58,8 +57,8 @@ Bảng giá, Liên hệ (tin nhắn vào **Quản trị → Liên hệ**), Đi�
 `robots.txt`, `sitemap.xml`, thẻ chia sẻ (Open Graph) và header bảo mật. Mỗi tài khoản có hạn mức AI
 mỗi ngày (`TRAVELMATE_DAILY_PLANS`, `TRAVELMATE_DAILY_CHATS`) để khoá Gemini miễn phí không bị một người
 dùng hết. Triển khai miễn phí bằng Render + Neon với `render.yaml` và `travelmate/Dockerfile`; GitHub Actions chạy test cho mỗi PR, Render chỉ deploy khi CI qua, và cứ 3 giờ một lần kiểm tra trang đang chạy (hỏng thì gửi email):
-[`docs/deploy.md`](../docs/deploy.md). Trang chính chạy trên một máy AWS EC2 t3.micro (Docker + Caddy,
-tự kéo image mới sau mỗi lần CI đạt), Render giữ làm dự phòng: [`docs/deploy-aws.md`](../docs/deploy-aws.md).
+[`docs/trien-khai/render.md`](../docs/trien-khai/render.md). Trang chính chạy trên một máy AWS EC2 t3.micro (Docker + Caddy,
+tự kéo image mới sau mỗi lần CI đạt), Render giữ làm dự phòng: [`docs/trien-khai/aws.md`](../docs/trien-khai/aws.md).
 
 ## Tài khoản và nghiệp vụ
 
@@ -67,7 +66,7 @@ tự kéo image mới sau mỗi lần CI đạt), Render giữ làm dự phòng:
 đánh giá có kiểm duyệt và khu vực quản trị. Dữ liệu nằm trong PostgreSQL (`TRAVELMATE_DATABASE_URL`,
 cần extra `postgres`) hoặc SQLite (`TRAVELMATE_DB`) khi không đặt URL; đặt
 `TRAVELMATE_ADMIN_EMAIL` để tài khoản đăng ký bằng email đó là quản trị viên. Chi tiết:
-[`docs/product-features.md`](../docs/product-features.md).
+[`docs/san-pham/product-features.md`](../docs/san-pham/product-features.md).
 
 ## MCP và A2A
 
@@ -76,7 +75,7 @@ cần extra `postgres`) hoặc SQLite (`TRAVELMATE_DB`) khi không đặt URL; �
 - **A2A 1.0:** API ở cổng 8000 có Agent Card tại `/.well-known/agent-card.json` và endpoint
   JSON-RPC `/a2a` (`SendMessage`, `GetTask`), để agent khác giao việc cho TravelMate.
 
-Chi tiết, cấu hình Claude Desktop và kết quả chạy thử: [`docs/mcp-a2a.md`](../docs/mcp-a2a.md).
+Chi tiết, cấu hình Claude Desktop và kết quả chạy thử: [`docs/kien-truc/mcp-a2a.md`](../docs/kien-truc/mcp-a2a.md).
 
 ## Place Agent — dữ liệu thật
 
@@ -90,7 +89,7 @@ phân trang và tải JSON. Không cần khóa Google Maps cho giao diện này.
 
 Khi tên trùng nhau, chọn đúng địa danh và loại thực thể. Với khu du lịch lớn,
 điểm nguồn có thể là tâm hình học. Nút mở rộng bán kính cần người dùng bấm xác nhận.
-Mặc định chạy workflow công cụ; ADK/LLM là chế độ tùy chọn cần cấu hình riêng.
+Mặc định chạy workflow công cụ; chế độ LLM (`LIVE_PLACE_MODE=maf_llm`) là tùy chọn, cần `GOOGLE_API_KEY`.
 
 ## API lịch trình thử nghiệm
 
@@ -101,23 +100,17 @@ uv run uvicorn app.main:create_app --factory --reload --host 127.0.0.1 --port 80
 Mở http://127.0.0.1:8000/docs. `.env.example` mặc định `TRAVELMATE_MODE=demo`:
 endpoint demo dùng dữ liệu giả lập có nhãn. Cấu hình `live` cần khóa API tương ứng.
 
-## Engine agent: ADK hoặc Microsoft Agent Framework
+## Khung chạy agent: Microsoft Agent Framework
 
-Các agent dùng LLM (planner, routed planner, recommendation, Place Agent) chạy được bằng
-Google ADK (mặc định) hoặc Microsoft Agent Framework (MAF). Mỗi agent định nghĩa tool và
-điều kiện chấp nhận một lần; `app/core/llm/tool_loop.py` chạy vòng lặp đó trên engine được chọn.
-Để dùng MAF:
-
-```powershell
-uv sync --extra dev --extra ai --extra browser --extra maf
-```
-
-rồi đặt `AGENT_ENGINE=maf` trong `.env` (`PLANNER_ENGINE` cũ vẫn được nhận). Giao diện
-Place Agent dữ liệu thật dùng `LIVE_PLACE_MODE=maf_llm`.
+Mọi agent dùng LLM (lễ tân Trợ lý AI, Planning Agent, hướng dẫn viên, planner, recommendation,
+Place Agent) chạy trên Microsoft Agent Framework (MAF) với Gemini; cài bằng `--extra maf`. Google ADK
+đã được gỡ khỏi dự án (11/2026). Mỗi agent định nghĩa tool và điều kiện chấp nhận một lần;
+`app/core/llm/tool_loop.py` chạy vòng lặp đó.
 
 MAF mặc định trả lỗi tool về cho model, gọi thêm một lượt khi chạm giới hạn vòng lặp và
-chỉ dừng sớm khi tín hiệu đến từ middleware. `app/core/llm/tool_loop.py` xử lý cả ba để ngân sách
-tool, ngân sách gọi model và điểm dừng sau khi chấp nhận giống hệt ADK.
+chỉ dừng sớm khi tín hiệu đến từ middleware. `tool_loop.py` thêm hai middleware để có đủ ba đảm
+bảo: lỗi ngân sách của tool dừng cả lượt chạy, không vượt số lần gọi model, và dừng ngay khi bài nộp
+được chấp nhận.
 
 ### Orchestrator dạng MAF Workflow
 
@@ -151,23 +144,14 @@ trình đọc sở thích đã lưu của danh tính đó, gộp sau sở thích
 - **Không chặn kế hoạch:** memory hết hạn, đã xóa hoặc không đọc được thì chỉ dùng sở thích
   trong request, kèm cảnh báo.
 
-## Trace và so sánh engine
+## Trace
 
 **Trace (OpenTelemetry).** Đặt `TRAVELMATE_TELEMETRY=console` (in ra terminal) hoặc `otlp`
-(gửi tới `OTEL_EXPORTER_OTLP_ENDPOINT`, ví dụ Jaeger hoặc Aspire Dashboard); cần extra `maf`.
+(gửi tới `OTEL_EXPORTER_OTLP_ENDPOINT`, ví dụ Jaeger hoặc Aspire Dashboard); cần extra `maf` và
+`telemetry`.
 Mỗi lần agent chạy có một span `agent <tên>` kèm `request_id` và kết quả; span của MAF
 (`invoke_agent`, `chat`, `execute_tool`) nằm lồng bên trong, nên một request là một trace.
 Không xuất nội dung prompt, tham số hay kết quả tool: chế độ sensitive luôn tắt.
-
-**So sánh ADK và MAF trên Gemini thật** (tốn token, cần `GOOGLE_API_KEY`):
-
-```powershell
-uv sync --extra dev --extra ai --extra maf
-uv run python scripts/compare_engines.py --runs 3
-```
-
-Script cho cả hai engine lập lịch cùng đầu vào qua cùng submit gate, rồi ghi tỷ lệ được chấp
-nhận, loại lỗi và thời gian vào `evaluation/engine-comparison-<UTC>/`.
 
 ## Cấu trúc
 
@@ -179,7 +163,7 @@ nhận, loại lỗi và thời gian vào `evaluation/engine-comparison-<UTC>/`.
 app/
 ├─ main.py                 Máy chủ FastAPI: chỉ ghép các phần dưới lại (lệnh chạy không đổi)
 ├─ settings.py             Mọi cấu hình đọc từ biến môi trường / .env, có giải thích từng mục
-├─ services.py             Dựng agent và nguồn dữ liệu theo cấu hình (demo/live, ADK/MAF, orchestrator)
+├─ services.py             Dựng agent và nguồn dữ liệu theo cấu hình (demo/live, nguồn địa điểm, orchestrator)
 ├─ api/                    Các endpoint, mỗi file một nhóm
 │  ├─ plans.py             Tìm địa điểm, tạo lịch trình (chạy nền) và xem tiến độ
 │  ├─ chat.py              Trợ lý AI
@@ -189,10 +173,10 @@ app/
 │  ├─ base.py              BaseAgent: kiểm tra đầu vào/ra, giới hạn thời gian, log, telemetry
 │  ├─ models.py            Schema (Pydantic): TripRequest, Context, PlanResponse, BudgetResult…
 │  ├─ telemetry.py         OpenTelemetry (bật khi cần)
-│  └─ llm/                 MODEL: Gemini qua Microsoft Agent Framework hoặc Google ADK
+│  └─ llm/                 MODEL: Gemini qua Microsoft Agent Framework
 │     ├─ tool_loop.py      Vòng gọi công cụ có giới hạn số lần gọi model
 │     ├─ maf_clients.py    Tạo client Gemini cho MAF
-│     └─ adk_adapter.py, maf_adapter.py   Hai engine cho agent xếp lịch
+│     └─ maf_adapter.py    Agent xếp lịch từng ngày (MafPlanner)
 ├─ agents/                 Các agent
 │  ├─ concierge.py         Trợ lý điều phối trong chat, chuyển cho chuyên gia (Multi-Agent)
 │  ├─ planning.py          Planning Agent: chia việc, giao việc, lập kế hoạch lại

@@ -54,8 +54,9 @@ def wmo_for(symbol):
 class MetDay:
     """One day of MET forecast: WMO code, the most rain in 6 hours (mm), and whether to warn."""
 
-    def __init__(self, day, weather_code, rain_mm):
+    def __init__(self, day, weather_code, rain_mm, temps=()):
         self.date, self.weather_code, self.rain_mm = day, weather_code, rain_mm
+        self.temp_min_c, self.temp_max_c = (min(temps), max(temps)) if temps else (None, None)
         self.elevated = weather_code in HEAVY_WMO or (rain_mm or 0) >= RAINY_MM_6H
 
 
@@ -78,9 +79,12 @@ class MetNorway:
             response = await client.get(MET_URL, params={"lat": f"{key[0]:.4f}", "lon": f"{key[1]:.4f}"})
             response.raise_for_status()
             series = response.json()["properties"]["timeseries"]
-        days = {}
+        days, temps = {}, {}
         for entry in series:
             local = datetime.fromisoformat(entry["time"].replace("Z", "+00:00")).astimezone(UTC) + VIETNAM_UTC_OFFSET
+            temp = entry["data"].get("instant", {}).get("details", {}).get("air_temperature")
+            if isinstance(temp, int | float):
+                temps.setdefault(local.date(), []).append(float(temp))
             if not 6 <= local.hour < 19:  # the day's weather is the daytime weather
                 continue
             block = entry["data"].get("next_6_hours") or entry["data"].get("next_1_hours") or {}
@@ -97,6 +101,6 @@ class MetNorway:
         for day, d in days.items():
             if not any(h >= 12 for h in d["hours"]):  # a day cut off before noon is not a day's forecast
                 continue
-            result[day] = MetDay(day, max(d["codes"]), max(d["rain"]) if d["rain"] else None)
+            result[day] = MetDay(day, max(d["codes"]), max(d["rain"]) if d["rain"] else None, temps.get(day, ()))
         self.cache[key] = (time.monotonic() + CACHE_S, result)
         return result

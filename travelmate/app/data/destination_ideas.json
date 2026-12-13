@@ -1,0 +1,24 @@
+{
+  "about": "Hand-written suggestions for 'where should I go' questions. Each line only says what kind of trip a well-known destination suits; the linked Wikivoyage page is the source to read more. No prices, dates or opening hours.",
+  "checked": "2026-12-10",
+  "destinations": [
+    {"name": "Nha Trang", "kinds": ["biển", "đảo"], "days": 2, "note": "thành phố biển có vịnh và nhiều đảo gần bờ, đi tàu ra đảo, lặn ngắm san hô", "source": "https://en.wikivoyage.org/wiki/Nha_Trang"},
+    {"name": "Quy Nhơn", "kinds": ["biển"], "days": 2, "note": "biển còn yên tĩnh, nhiều bãi và gành đá ven biển", "source": "https://en.wikivoyage.org/wiki/Quy_Nhon"},
+    {"name": "Phú Quốc", "kinds": ["biển", "đảo"], "days": 3, "note": "đảo lớn nhất Việt Nam, bãi cát trắng, hoàng hôn trên biển", "source": "https://en.wikivoyage.org/wiki/Phu_Quoc"},
+    {"name": "Đà Nẵng", "kinds": ["biển", "ẩm thực", "thành phố"], "days": 2, "note": "biển ngay trong thành phố, gần Hội An và Bà Nà", "source": "https://en.wikivoyage.org/wiki/Da_Nang"},
+    {"name": "Mũi Né", "kinds": ["biển"], "days": 2, "note": "làng chài ven biển và đồi cát", "source": "https://en.wikivoyage.org/wiki/Mui_Ne"},
+    {"name": "Vũng Tàu", "kinds": ["biển"], "days": 1, "note": "biển gần TP. Hồ Chí Minh, hợp đi ngắn ngày", "source": "https://en.wikivoyage.org/wiki/Vung_Tau"},
+    {"name": "Côn Đảo", "kinds": ["biển", "đảo", "lịch sử"], "days": 3, "note": "quần đảo hoang sơ, di tích nhà tù thời chiến", "source": "https://en.wikivoyage.org/wiki/Con_Dao"},
+    {"name": "Hạ Long", "kinds": ["biển", "thiên nhiên", "di sản"], "days": 2, "note": "vịnh đá vôi là di sản thế giới, đi tàu ngủ trên vịnh", "source": "https://en.wikivoyage.org/wiki/Ha_Long_Bay"},
+    {"name": "Cát Bà", "kinds": ["biển", "đảo", "thiên nhiên"], "days": 2, "note": "đảo lớn ở vịnh Lan Hạ, có vườn quốc gia", "source": "https://en.wikivoyage.org/wiki/Cat_Ba"},
+    {"name": "Phong Nha", "kinds": ["thiên nhiên", "hang động"], "days": 2, "note": "vườn quốc gia Phong Nha – Kẻ Bàng với các hang động lớn", "source": "https://en.wikivoyage.org/wiki/Phong_Nha-Ke_Bang"},
+    {"name": "Sa Pa", "kinds": ["núi", "mát", "thiên nhiên"], "days": 2, "note": "thị trấn vùng núi Tây Bắc, ruộng bậc thang, đỉnh Fansipan", "source": "https://en.wikivoyage.org/wiki/Sa_Pa"},
+    {"name": "Hà Giang", "kinds": ["núi", "thiên nhiên"], "days": 3, "note": "cung đường đèo và cao nguyên đá ở cực Bắc", "source": "https://en.wikivoyage.org/wiki/Ha_Giang"},
+    {"name": "Đà Lạt", "kinds": ["núi", "mát", "thiên nhiên"], "days": 2, "note": "thành phố cao nguyên khí hậu mát, đồi thông và hoa", "source": "https://en.wikivoyage.org/wiki/Da_Lat"},
+    {"name": "Hội An", "kinds": ["phố cổ", "di sản", "ẩm thực"], "days": 1, "note": "phố cổ là di sản thế giới, đèn lồng, ẩm thực địa phương", "source": "https://en.wikivoyage.org/wiki/Hoi_An"},
+    {"name": "Huế", "kinds": ["lịch sử", "di sản", "ẩm thực"], "days": 2, "note": "kinh đô triều Nguyễn, Đại Nội và lăng tẩm, món Huế", "source": "https://en.wikivoyage.org/wiki/Hue"},
+    {"name": "Ninh Bình", "kinds": ["thiên nhiên", "di sản"], "days": 1, "note": "Tràng An, Tam Cốc: đi thuyền giữa núi đá vôi", "source": "https://en.wikivoyage.org/wiki/Ninh_Binh"},
+    {"name": "Hà Nội", "kinds": ["phố cổ", "lịch sử", "ẩm thực", "thành phố"], "days": 2, "note": "thủ đô nghìn năm, phố cổ, ẩm thực đường phố", "source": "https://en.wikivoyage.org/wiki/Hanoi"},
+    {"name": "Cần Thơ", "kinds": ["sông nước", "ẩm thực"], "days": 1, "note": "miền Tây sông nước, chợ nổi buổi sáng", "source": "https://en.wikivoyage.org/wiki/Can_Tho"}
+  ]
+}

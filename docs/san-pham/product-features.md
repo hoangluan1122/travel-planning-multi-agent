@@ -7,7 +7,7 @@ Tất cả màn hình trong thiết kế đã nối với backend thật. Không
 | Đăng ký / Đăng nhập | `?view=signup`, `?view=login` | Tạo tài khoản, đăng nhập; phiên lưu trên trình duyệt |
 | Quên mật khẩu | `?view=forgot` | Tạo link đặt lại (30 phút), đặt mật khẩu mới qua `?view=forgot&reset=…` |
 | Tài khoản | `?view=profile` | Sửa tên, sở thích (điền sẵn khi tạo chuyến), đổi mật khẩu, xem đánh giá của mình, đăng xuất, xoá tài khoản |
-| Chuyến đi của tôi | `?view=saved` | Danh sách chuyến đã lưu: mở, đổi tên, chỉnh sửa, xoá |
+| Chuyến đi của tôi | `?view=saved` | Danh sách chuyến đã lưu: mở, đổi tên, chỉnh sửa, xoá; **chia sẻ** cho bạn đồng hành (chỉ xem / cùng sửa) và chuyến đi người khác chia sẻ cho mình |
 | Lịch trình | `?view=plan` | Lịch tạo khi đã đăng nhập được tự lưu vào tài khoản; chưa lưu thì có nút “Lưu vào tài khoản”. Khung chi phí: tổng ước tính, đủ/sát/vượt ngân sách, biểu đồ theo khoản, nguồn giá, gợi ý tiết kiệm |
 | Chỉnh sửa lịch trình | `?view=edit&id=…` | Đổi giờ, bỏ hoạt động, thêm địa điểm yêu thích, đổi tên, **dời cả chuyến sang ngày khác**, **xếp lại tự động**, **nhập chi phí lưu trú/ăn uống/di chuyển**, **đổi mức chi tiêu**; chi phí được tính lại và lịch được tự kiểm tra |
 | Trợ lý AI | `?view=chat` | Hỏi nhiều việc trong một câu (“lên lịch và báo thời tiết”); khi đăng nhập, cuộc trò chuyện được lưu (mở lại, xoá) và lịch tạo trong chat tự vào “Chuyến đi của tôi” |
@@ -121,6 +121,24 @@ Lịch vẫn được tạo. Bộ xếp lịch theo luật (`app/agents/rule_sch
 khớp mong muốn, rồi đến các điểm nổi tiếng (mỗi khu một điểm), có bữa trưa trong 10:30–14:30, các bữa cách
 nhau ít nhất 3 tiếng, ngày mưa tối đa một điểm ngoài trời, không lặp địa điểm. Lịch có cảnh báo ghi rõ là xếp bằng luật, và phần tự kiểm tra ghi `scheduled_by: rules`.
 
+## Đường đi trong ngày và độ mới của địa điểm
+
+- **Đến lúc đang mở cửa:** khi sắp lại, thứ tự để mọi nơi đang mở lúc đến (giờ trên OpenStreetMap, nếu có) được ưu
+  tiên trước quãng đường (`app/tools/places/opening_hours.py`); nơi vẫn không kịp giờ được ghi trong mục Lưu ý.
+- **Quãng đường ngắn nhất:** sau khi có lịch (LLM, luật, hay "Xếp lại tự động"), các điểm tham quan nằm giữa
+  hai bữa ăn được sắp lại theo thứ tự đi ngắn nhất (`app/agents/day_route.py`). Bữa ăn giữ đúng giờ; mỗi điểm
+  giữ thời lượng của nó, nên khung giờ của cả đoạn không đổi. Chỉ sắp lại khi bớt được ít nhất 5% quãng đường.
+- **Bản đồ của từng ngày** (`?view=day`): các điểm đánh số theo thứ tự (quán ăn màu riêng), đường đi bằng đường
+  bộ thật (OSRM qua `POST /api/v1/route`), tổng quãng đường và thời gian đi xe, và giữa hai điểm trong lịch ghi
+  quãng đường, thời gian của chặng đó. Không lấy được đường bộ thì nối thẳng và ghi rõ "đường chim bay".
+- **Địa điểm mới nhất:** chỉ lấy từ OpenStreetMap đang chạy: Photon, và khi Photon quá tải thì Nominatim (dữ liệu
+  cập nhật từng phút). Bỏ nơi OpenStreetMap ghi đã đóng cửa (`disused:`, `was:`, `opening_hours=closed`,
+  `end_date` đã qua). Không còn lấy danh sách từ Wikipedia; khi mọi nguồn lỗi, trang báo nguồn bận.
+- **Đang mở cửa:** thẻ địa điểm ghi "Đang mở cửa · đóng lúc 22:00" hoặc "Đã đóng cửa · mở lúc 07:00", tính lúc
+  xem trang theo giờ Việt Nam từ giờ mở cửa trên OpenStreetMap (`open-hours.js`); dạng giờ không hiểu thì không đoán.
+- **Đúng ý:** từ khoá không khớp loại đã chọn ("cà phê" ở mục Tham quan) thì tìm ở loại khác và ghi rõ.
+- **Trang Khám phá** chỉ hiện lại kết quả cũ nếu chưa quá 10 phút; lâu hơn thì tìm lại.
+
 ## Tìm theo từ khoá
 
 Tìm có phân biệt dấu tiếng Việt: “lăng” không còn ra “Làng…”, “chay” không ra “cháy”, “phở” không ra
@@ -140,6 +158,8 @@ Tìm có phân biệt dấu tiếng Việt: “lăng” không còn ra “Làng�
 - Mật khẩu băm bằng scrypt có salt riêng. Token phiên và token đặt lại là chuỗi ngẫu nhiên 32 byte;
   trong DB chỉ lưu SHA-256 của chúng.
 - Mọi truy vấn SQL dùng tham số. Mọi nội dung người dùng được escape khi hiển thị.
+- Phân quyền tập trung theo chính sách (RBAC, ABAC, ReBAC, PBAC): `app/trust/policies.json` và `app/trust/policy.py`;
+  chi tiết ở [`docs/bao-mat/phan-quyen.md`](../bao-mat/phan-quyen.md).
 
 ## Kiểm thử (05/11/2026)
 
@@ -152,41 +172,12 @@ Tìm có phân biệt dấu tiếng Việt: “lăng” không còn ra “Làng�
   - Chat câu hỏi ghép, được hai chuyên gia trả lời; lịch sử chat được lưu.
   - Admin duyệt đánh giá; điểm 5/5 hiện trên trang địa điểm.
 
-## Chuyển động và âm thanh
+## Âm thanh khi bấm
 
-- **Chuyển trang:** trang mới hiện ra bằng hiệu ứng mờ dần và trượt lên, thanh trên cùng đứng yên. Không dùng
-  View Transitions giữa các trang, vì nó báo lỗi khi trang tự chuyển hướng (ví dụ từ màn hình chờ sang lịch trình).
-- **Các khối nội dung** (thẻ, bảng, mục lịch trình) trượt lên khi cuộn tới, lần lượt từng cái một
-  (`frontend/travelmate-v2/motion.js`).
-- **Phản hồi khi tương tác:**
-  - nút lún nhẹ khi bấm;
-  - thẻ nổi lên khi rê chuột;
-  - trái tim yêu thích "nảy";
-  - thông báo nhỏ bật lên;
-  - menu trên điện thoại trượt xuống.
-- **Màn hình chờ và chi phí:** trong lúc lập lịch, bước đang chạy và bước xong có hiệu ứng riêng; chữ "Đang tải"
-  có ánh sáng chạy qua; thanh chi phí mọc dần từ 0.
-- **Giảm chuyển động:** khi người dùng chọn "giảm chuyển động" trong hệ điều hành, mọi hiệu ứng tắt và nội dung
-  hiện ngay. Nội dung không bao giờ phụ thuộc vào hiệu ứng: nếu `motion.js` không chạy, mọi thứ vẫn hiện bình thường.
-- **Âm thanh khi bấm** (`sound.js`): tạo bằng Web Audio ngay trên trình duyệt, không tải file.
-  - **Mặc định tắt.** Người dùng tự bật bằng nút **Âm thanh** ở chân trang; trình duyệt ghi nhớ lựa chọn.
-  - Khi bật: tiếng "tách" nhẹ cho nút và thẻ, "pop" khi thả tim, chuông ngắn khi có thông báo.
-- **Trang chủ** (`home.css`, `home.js`), theo thứ tự:
-  1. Hero gọn hơn, ảnh vịnh Hạ Long.
-  2. **Xem trước một lịch trình**: Huế 3 ngày, 2 người, dữ liệu minh họa.
-     - Tab Ngày 1/2/3 (dùng được bằng phím mũi tên); danh sách điểm dừng mờ dần khi đổi ngày.
-     - Sơ đồ đánh số điểm và vẽ lại đường đi.
-     - Vé theo ngày đếm lên số mới.
-     - Chi phí cả chuyến lấy từ bảng giá có nguồn (vé Huế; mức vừa phải, 2 đêm).
-  3. Tám điểm đến bằng ảnh thật từ Wikimedia Commons, có ghi tác giả và giấy phép.
-  4. Ba bước sử dụng.
-  5. Đoạn hội thoại mẫu với Trợ lý AI (giá vé có nguồn, tính thử chi phí).
-  6. Lời mời cuối trang đổi theo trạng thái đăng nhập: khách thấy "Tạo tài khoản", thành viên thấy "Tiếp tục lên
-     kế hoạch" và "Xem chuyến đi của bạn".
-- **Kiểm thử:** `tests/test_ui_e2e.py` kiểm tra:
-  - không khối nào bị kẹt ẩn sau khi cuộn hết trang;
-  - chế độ giảm chuyển động tắt hiệu ứng;
-  - lựa chọn tắt âm thanh được nhớ.
+- `frontend/travelmate-v2/sound.js`: tạo bằng Web Audio ngay trên trình duyệt, không tải file.
+- **Mặc định tắt.** Người dùng tự bật bằng nút **Âm thanh** ở chân trang; trình duyệt ghi nhớ lựa chọn.
+- Khi bật: tiếng "tách" nhẹ cho nút và thẻ, "pop" khi thả tim, chuông ngắn khi có thông báo.
+- Kiểm thử: `tests/test_ui_e2e.py` kiểm tra nút bắt đầu ở trạng thái tắt, bật được và được ghi nhớ.
 
 ## Giới hạn còn lại
 
