@@ -32,8 +32,16 @@ Hạ Long. 11 điểm đến có giá tham khảo riêng giống vậy nhưng c�
 Bộ nhớ đệm của Hướng dẫn viên chỉ nằm trong tiến trình. Wikipedia và Wikivoyage **không** được tải sẵn về.
 
 Wikipedia còn được dùng ở một chỗ khác, không qua LLM: ảnh địa điểm (`place_media.py`). Danh sách địa điểm
-**không** lấy từ Wikipedia (bài viết có thể nói về nơi đã đóng cửa hay đổi tên): chỉ lấy từ OpenStreetMap đang
-chạy, qua Photon hoặc Nominatim, và bỏ những nơi OpenStreetMap ghi là đã đóng cửa.
+**không** lấy từ Wikipedia (bài viết có thể nói về nơi đã đóng cửa hay đổi tên). Nó đến từ hai nguồn bản đồ,
+xếp vào Tools vì được hỏi mỗi lần tìm:
+
+- **Overture Maps** cho quán ăn, cà phê, chỗ ở: bản trích Việt Nam làm mới hằng tháng
+  (`scripts/import_overture_places.py`, workflow `overture.yml`), khoảng 239 nghìn nơi, phần lớn từ trang doanh
+  nghiệp trên Meta. Đã bỏ nơi độ tin cậy thấp, tên chứa số điện thoại, bản trùng gần nhau.
+- **OpenStreetMap đang chạy** (Photon, rồi Nominatim) cho di tích và điểm tham quan, vì ít rác hơn; bỏ những nơi
+  OpenStreetMap ghi là đã đóng cửa.
+
+Nguồn này lỗi hoặc không có kết quả thì hỏi nguồn kia (`GeoPlaceService.discover`).
 
 ## 3. Cách dùng 1: Agentic RAG (nguồn 1, 2, 3)
 

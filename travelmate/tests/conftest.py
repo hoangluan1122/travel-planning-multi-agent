@@ -39,3 +39,15 @@ class _NoBackupWeather:
 def _offline_backup_weather(monkeypatch):
     # Tests of the backup itself pass their own MetNorway(transport=...) to the provider.
     monkeypatch.setattr("app.tools.places.open_data_provider.MetNorway", _NoBackupWeather)
+
+
+class _NoOverture:
+    @staticmethod
+    def load(path=None):
+        return None
+
+
+@pytest.fixture(autouse=True)
+def _no_overture_file(monkeypatch):
+    # A developer's local Overture extract must not change what tests see; Overture tests pass a store.
+    monkeypatch.setattr("app.tools.places.geo_places.OvertureStore", _NoOverture)

@@ -26,6 +26,8 @@ from pydantic import Field
 from app.core.base import AgentError
 from app.core.models import Model, Place
 from app.tools.places.osm_places import ATTRIBUTION, distance_m, normalized, safe_web_url
+from app.tools.places.overture_places import SOURCE_URL as OVERTURE_URL
+from app.tools.places.overture_places import OvertureStore
 from app.tools.places.vietnam_regions import load_catalog, name_key
 
 # Thẻ OpenStreetMap của từng loại địa điểm (ví dụ tourism:museum là điểm tham quan).
@@ -61,6 +63,8 @@ TAGS = {
         "leisure:nature_reserve",
     },
 }
+# Kinds Overture knows better than OpenStreetMap in Vietnam (cafés, restaurants, stays): asked first.
+OVERTURE_FIRST = {"restaurant", "hotel"}
 # Nominatim (live OpenStreetMap search) finds places of a kind by English phrase; results are then kept
 # only if their tag is in TAGS[category], exactly as for Photon.
 NOMINATIM_PHRASES = {
@@ -325,8 +329,11 @@ class GeoPlaceService:
         geocoding_url="https://geocoding-api.open-meteo.com/v1/search",
         overpass_url="https://overpass-api.de/api/interpreter",
         nominatim_url="https://nominatim.openstreetmap.org",
+        overture=None,
     ):
         self.client = client or PublicGeoClient()
+        # Local Overture extract (None when the file is not there); False turns it off.
+        self.overture = OvertureStore.load() if overture is None else overture or None
         self.photon_url = photon_url.rstrip("/")
         self.geocoding_url = geocoding_url
         self.overpass_url = overpass_url
@@ -676,14 +683,45 @@ class GeoPlaceService:
 
     # Tìm địa điểm một loại quanh điểm đến: có từ khoá thì tìm trong khung toạ độ, không thì lấy các nơi gần
     # nhất.
+    # Quán ăn, chỗ ở: Overture trước (nhiều quán hơn OSM nhiều). Điểm tham quan: OSM trước (ít rác hơn).
+    # Nguồn đầu lỗi hoặc không có kết quả thì hỏi nguồn kia.
     async def discover(self, location, category, radius_m, keyword=""):
         if location.scope != "nearby":
             return await self.discover_region(location, category, keyword)
+        overture_first = category in OVERTURE_FIRST
+        if overture_first and (found := self.discover_overture(location, category, radius_m, keyword))[0]:
+            return found
+        try:
+            found = await self.discover_osm(location, category, radius_m, keyword)
+        except (AgentError, TimeoutError):
+            if not overture_first and (backup := self.discover_overture(location, category, radius_m, keyword))[0]:
+                return backup
+            raise
+        if not found[0] and not overture_first:
+            backup = self.discover_overture(location, category, radius_m, keyword)
+            return backup if backup[0] else found
+        return found
+
+    async def discover_osm(self, location, category, radius_m, keyword=""):
         try:
             return await self.discover_photon(location, category, radius_m, keyword)
         except (AgentError, TimeoutError):
             # Photon (a public demo server) is often at capacity: the same search on live OpenStreetMap.
             return await self.discover_nominatim(location, category, radius_m, keyword)
+
+    # Overture: đọc file trên máy, không gọi mạng; không có file thì trả danh sách rỗng.
+    def discover_overture(self, location, category, radius_m, keyword=""):
+        if not self.overture:
+            return [], {}, 0
+        places, metadata = [], {}
+        for place, distance, phone in self.overture.nearby(location, category, radius_m, keyword):
+            places.append(place)
+            metadata[place.id] = PlaceMetadata(
+                distance_m=distance, retrieval_url=OVERTURE_URL, cache_hit=False, phone=phone,
+                address_precision=("street" if any(ch.isdigit() for ch in place.address) else "locality_only")
+                if place.address else "missing",
+            )
+        return places, metadata, 0
 
     # Photon: nhanh, nhưng là máy chủ công cộng hay quá tải.
     async def discover_photon(self, location, category, radius_m, keyword=""):

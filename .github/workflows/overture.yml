@@ -1,0 +1,61 @@
+# Monthly: extract Vietnam's places from the newest Overture Maps release, publish the file as a
+# GitHub Release asset (overture-<release>), and open a pull request that points the Dockerfile at
+# it. Merging that pull request ships the new places to Render and AWS like any other change.
+# Note: a pull request opened with GITHUB_TOKEN does not start CI; close and reopen it to run CI.
+name: Overture places
+
+on:
+  schedule:
+    - cron: "0 3 25 * *"  # Overture publishes around the third week of each month
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Overture release, e.g. 2026-11-18.0 (empty: latest)"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: overture
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    name: Extract Vietnam
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Pick the release
+        id: pick
+        run: |
+          release="${{ inputs.release }}"
+          [ -n "$release" ] || release=$(curl -fsS https://stac.overturemaps.org/catalog.json | jq -r .latest)
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          if gh release view "overture-$release" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Extract
+        if: steps.pick.outputs.exists != 'true'
+        working-directory: travelmate
+        run: uv run --frozen --with duckdb python scripts/import_overture_places.py "${{ steps.pick.outputs.release }}" --out places_vn.sqlite | tee extract.txt
+      - name: Publish the file
+        if: steps.pick.outputs.exists != 'true'
+        run: |
+          gh release create "overture-${{ steps.pick.outputs.release }}" travelmate/places_vn.sqlite \
+            --title "Overture places ${{ steps.pick.outputs.release }}" --notes-file travelmate/extract.txt --latest=false
+      - name: Open a pull request
+        if: steps.pick.outputs.exists != 'true'
+        run: |
+          release="${{ steps.pick.outputs.release }}"
+          branch="data/overture-$release"
+          sed -i "s/^ARG OVERTURE_RELEASE=.*/ARG OVERTURE_RELEASE=$release/" travelmate/Dockerfile
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Overture places $release"
+          git push -u origin "$branch"
+          gh pr create --title "Dữ liệu địa điểm Overture $release" \
+            --body "Bản trích Việt Nam mới: $(head -1 travelmate/extract.txt). Merge để Render và AWS dùng dữ liệu này."

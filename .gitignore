@@ -6,3 +6,5 @@ __pycache__/
 coverage.xml
 htmlcov/
 
+# Overture extract: built by scripts/import_overture_places.py, shipped as a GitHub Release asset.
+travelmate/app/data/overture/

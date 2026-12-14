@@ -14,6 +14,12 @@ RUN uv sync --frozen --no-dev --no-install-project --extra maf --extra postgres
 COPY app ./app
 COPY frontend ./frontend
 
+# Overture places extract (scripts/import_overture_places.py), published as a GitHub Release asset by
+# .github/workflows/overture.yml. Without it the build still works: places then come from OpenStreetMap.
+ARG OVERTURE_RELEASE=2026-11-18.0
+ARG OVERTURE_URL=https://github.com/hoangluan1122/travel-planning-multi-agent/releases/download/overture-${OVERTURE_RELEASE}/places_vn.sqlite
+RUN python -c "import os, urllib.request as u; os.makedirs('app/data/overture', exist_ok=True); u.urlretrieve('${OVERTURE_URL}', 'app/data/overture/part'); os.replace('app/data/overture/part', 'app/data/overture/places_vn.sqlite')"     || (rm -f app/data/overture/part; echo "No Overture extract: places from OpenStreetMap only")
+
 RUN useradd --create-home --uid 10001 travelmate && chown -R travelmate /app
 USER travelmate
 ENV PATH="/app/.venv/bin:$PATH" \
