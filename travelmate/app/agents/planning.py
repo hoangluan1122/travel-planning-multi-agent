@@ -42,6 +42,7 @@ from app.core.models import (
     RecommendationInput,
     SelfCheckReport,
     SelfCheckRound,
+    SubTaskInputs,
     TravelPlan,
     TravelSubTask,
 )
@@ -146,13 +147,32 @@ class PlanningAgent:
 
 
 # Kế hoạch cố định không cần LLM: chỉ 5 bước chính. Dùng khi LLM lỗi.
+# Sở thích về món ăn thì tìm quán ăn, còn lại tìm điểm tham quan ("biển", "chùa", "bảo tàng").
+FOOD_WORDS = {"chay", "hải", "sản", "ẩm", "thực", "món", "phở", "bún", "bánh", "lẩu", "nướng", "đặc", "ăn",
+              "vegetarian", "vegan", "seafood", "food"}
+
+
+def interest_category(interest):
+    return "restaurant" if FOOD_WORDS & set(interest.casefold().split()) else "attraction"
+
+
 def default_plan(trip, previous=None, observations=()):
-    """Deterministic plan (no LLM): the core steps only."""
+    """Deterministic plan (no LLM): the core steps, plus one targeted search per stated interest.
+
+    Without the searches a trip asking for "biển" got only the broad search's museums when the
+    Planning Agent was down, and the schedule never checked the wish.
+    """
+    searches = [
+        TravelSubTask(id=f"search-{i}", agent="place_search", goal=f"Tìm địa điểm cho sở thích “{interest}”",
+                      inputs=SubTaskInputs(category=interest_category(interest), keyword=interest[:60]))
+        for i, interest in enumerate(dict.fromkeys(trip.interests)) if i < MAX_TARGETED_SEARCHES
+    ]
     return TravelPlan(subtasks=[
+        *searches,
         TravelSubTask(id="places", agent="places", goal="Tìm điểm tham quan, quán ăn và nơi ở quanh điểm đến"),
         TravelSubTask(id="weather", agent="weather", goal="Lấy dự báo thời tiết cho các ngày đi"),
         TravelSubTask(id="rank", agent="recommendation", goal="Xếp hạng ứng viên theo sở thích",
-                      depends_on=["places"]),
+                      depends_on=["places", *(t.id for t in searches)]),
         TravelSubTask(id="schedule", agent="itinerary", goal="Xếp lịch từng ngày", depends_on=["rank", "weather"]),
         TravelSubTask(id="cost", agent="budget", goal="Tính chi phí đã biết và ước tính", depends_on=["schedule"]),
     ])

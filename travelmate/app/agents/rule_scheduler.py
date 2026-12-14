@@ -79,7 +79,9 @@ def rule_draft(trip, places, weather=None, wish_ids=()):
 
             fresh = [p for p in pool if p.id not in used and allowed(p)]
             if rainy and slot == "sight":
-                fresh.sort(key=lambda p: bool(OUTDOOR_TYPES & set(p.types)))  # indoor first when it rains
+                # Indoor first when it rains, but a stated wish (a beach) still comes first: the day's one
+                # outdoor stop goes to what the traveller asked for.
+                fresh.sort(key=lambda p: (p.id not in wish_ids, bool(OUTDOOR_TYPES & set(p.types))))
             choice = fresh[0] if fresh else next((p for p in pool if allowed(p)), None)
             if choice is None:
                 continue

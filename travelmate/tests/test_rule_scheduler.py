@@ -94,3 +94,17 @@ async def test_no_places_is_still_an_error_even_with_the_fallback():
         reg.register(agent)
     with pytest.raises(AgentError):
         await Orchestrator(reg, "live").plan(trip())
+
+
+def test_a_wished_outdoor_place_survives_a_rainy_forecast():
+    # Nha Trang, "biển", rain all three days: indoor-first used to push the beach out of every day.
+    t = trip(3)
+    rain = WeatherResult(days=[WeatherDay(date=t.start_date + timedelta(days=i), weather_code=63) for i in range(3)])
+    museums = [place(f"museum-{i}", ["museum"]) for i in range(12)]  # enough indoor sights to fill every day
+    places = PlaceResult(places=[*museums, *PLACES.places])
+    draft = rule_draft(t, places, rain, wish_ids={"beach"})
+    scheduled = [[a.place_id for a in d.activities] for d in draft.days]
+    assert "beach" in scheduled[0]
+    assert all(sum(p in ("park", "beach") for p in day) <= 1 for day in scheduled)  # still one outdoor stop a day
+    assert next(c for c in review_draft(draft, places, rain, [("“biển”", "biển", {"beach"})])
+                if c.id == "wish:bien").passed

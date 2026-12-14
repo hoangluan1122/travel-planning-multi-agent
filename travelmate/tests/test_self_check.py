@@ -52,12 +52,12 @@ def ids(checks, passed):
 
 def test_good_draft_passes_every_check():
     draft = Draft(days=[
-        Day(date=D1, activities=[act("m", 540, 660), act("v", 690, 780), act("t", 840, 960)]),
-        Day(date=D2, activities=[act("g", 540, 660), act("r", 690, 780), act("p1", 840, 900)]),
+        Day(date=D1, activities=[act("m", 540, 660), act("v", 690, 780), act("t", 840, 960), act("r", 1110, 1200)]),
+        Day(date=D2, activities=[act("g", 540, 660), act("r", 690, 780), act("p1", 840, 900), act("v", 1110, 1200)]),
     ])
     weather = WeatherResult(days=[WeatherDay(date=D1, weather_code=63)])
     checks = review_draft(draft, PLACES, weather, [("“chay”", "chay", {"v"})])
-    assert ids(checks, False) == set() and {"wish:chay", "meals", "rain", "repeats"} <= ids(checks, True)
+    assert ids(checks, False) == set() and {"wish:chay", "meals", "dinner", "rain", "repeats"} <= ids(checks, True)
 
 
 def test_failures_are_specific_and_become_feedback():
@@ -67,7 +67,7 @@ def test_failures_are_specific_and_become_feedback():
     ])
     weather = WeatherResult(days=[WeatherDay(date=D1, weather_code=81)])
     checks = review_draft(draft, PLACES, weather, [("“chay”", "chay", {"v"}), ("“lăng”", "lăng", {"t"})])
-    assert ids(checks, False) == {"wish:chay", "wish:lang", "meals", "rain", "repeats"}
+    assert ids(checks, False) == {"wish:chay", "wish:lang", "meals", "dinner", "rain", "repeats"}
     feedback = feedback_from(checks)
     assert any("chay" in f for f in feedback) and any(D1.isoformat() in f for f in feedback)
 
@@ -195,3 +195,30 @@ async def test_a_revision_that_errors_keeps_the_best_draft():
     llm = ScriptedLLM([draft_with(["m", "r"], ["r", "m"]), quota])
     result = await orchestrator(llm).plan(TripRequest(**payload()))
     assert result.self_check.chosen_round == 1 and result.draft.days
+
+
+def test_a_cafe_is_not_dinner():
+    places = PlaceResult(places=[*PLACES.places, place("c", "Cà phê Muối", "cafe")])
+    cafe_evening = Draft(days=[Day(date=D1, activities=[
+        act("m", 540, 660), act("r", 690, 780), act("t", 840, 960), act("c", 1110, 1170)])])
+    dinner = next(c for c in review_draft(cafe_evening, places, WeatherResult()) if c.id == "dinner")
+    assert not dinner.passed and D1.isoformat() in dinner.detail
+    with_dinner = cafe_evening.model_copy(update={"days": [Day(date=D1, activities=[
+        *cafe_evening.days[0].activities[:3], act("v", 1110, 1200)])]})
+    assert "dinner" in ids(review_draft(with_dinner, places, WeatherResult()), True)
+    # a half day (morning only) needs no dinner
+    morning = Draft(days=[Day(date=D1, activities=[act("m", 540, 660)])])
+    assert "dinner" in ids(review_draft(morning, places, WeatherResult()), True)
+
+
+def test_a_wish_is_met_by_the_word_with_its_accents_only():
+    places = PlaceResult(places=[place("x", "Biên Hòa Café", "cafe"), place("b", "Bãi biển Mỹ Khê", "beach"),
+                                 place("y", "Bảo tàng", "museum")])
+    wish = [("“biển”", "biển", {"z"})]  # the targeted search found a beach not on the plan
+
+    def wish_check(*pids):
+        draft = Draft(days=[Day(date=D1, activities=[act(p, 540 + 120 * i, 600 + 120 * i) for i, p in enumerate(pids)])])
+        return next(c for c in review_draft(draft, places, WeatherResult(), wish) if c.id.startswith("wish"))
+
+    assert not wish_check("x", "y").passed  # "Biên" is not "biển"
+    assert wish_check("b", "y").passed
