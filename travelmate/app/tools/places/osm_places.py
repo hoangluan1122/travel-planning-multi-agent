@@ -38,6 +38,17 @@ CATEGORIES = {
 }
 
 
+# Tên hiện cho người dùng: ưu tiên tên tiếng Việt (name:vi) nếu OSM có, và đổi tên VIẾT HOA TOÀN BỘ
+# ("COM TAM DAN DA") thành dạng dễ đọc ("Com Tam Dan Da").
+def display_name(name, tags=None):
+    """The name to show: OSM's Vietnamese name when tagged, ALL-CAPS names in title case."""
+    vi = (tags or {}).get("name:vi")
+    name = (vi if isinstance(vi, str) and vi.strip() else name).strip()
+    if name.isupper() and len(name.split()) > 1:
+        name = " ".join(w.capitalize() for w in name.split())
+    return name
+
+
 # Viết thường, bỏ dấu (kể cả chữ Đ).
 def normalized(value):
     # GeoNames also uses Latin eth (Ð/ð) for Vietnamese Đ in some names.
@@ -168,7 +179,7 @@ class OSMPlaceProvider:
                     continue
                 candidate = LocationCandidate(
                     id=f"osm:node/{item['id']}",
-                    name=tags.get("name:vi") or tags["name"],
+                    name=display_name(tags["name"], tags),
                     latitude=item["lat"],
                     longitude=item["lon"],
                     locality_type=tags["place"],
@@ -271,7 +282,7 @@ class OSMPlaceProvider:
             fields["image_reference"] = source
         return Place(
             id=f"osm:{kind}/{identity}",
-            name=tags.get("name:vi") or tags["name"],
+            name=display_name(tags["name"], tags),
             address=address_from(tags),
             latitude=coordinates["lat"],
             longitude=coordinates["lon"],

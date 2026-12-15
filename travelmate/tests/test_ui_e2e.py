@@ -86,8 +86,27 @@ def test_member_and_admin_flows(server, browser):
     page.wait_for_url("**view=home**")
     sign_up(page, server, *MEMBER, "Thành viên UI")
 
-    # Create a trip: saved to the account automatically.
+    # Create a trip: saved to the account automatically. No interest is ticked for the user (the first
+    # one, "Biển & thiên nhiên", made Huế plans search for a beach).
     page.goto(f"{server}?view=create")
+    page.wait_for_selector("[data-form=create] [name=interests]")
+    assert page.locator("[data-form=create] [name=interests]:checked").count() == 0
+
+    # A targeted search that found nothing is not shown with its keyword, only counted as skipped.
+    def with_empty_search(route):
+        response = route.fetch()
+        job = response.json()
+        if job.get("result"):  # this test server plans without a trace: give it one round of searches
+            job["result"]["planning"] = {"planner": "default", "rounds": [{"round": 1, "plan": {"subtasks": [
+                {"id": "search-0", "agent": "place_search", "goal": "Tìm quán ăn",
+                 "inputs": {"category": "restaurant", "keyword": "bún bò"}},
+                {"id": "search-1", "agent": "place_search", "goal": "Tìm bãi biển",
+                 "inputs": {"category": "attraction", "keyword": "biển"}},
+            ]}, "observations": [{"subtask_id": "search-0", "outcome": "ok", "count": 4},
+                                 {"subtask_id": "search-1", "outcome": "no_results", "count": 0}]}]}
+        route.fulfill(response=response, json=job)
+
+    page.route("**/api/v1/plans/jobs/*", with_empty_search)
     start = date.today() + timedelta(days=3)
     page.fill("[data-form=create] [name=destination]", "Huế")
     page.fill("[data-form=create] [name=start]", start.isoformat())
@@ -98,6 +117,9 @@ def test_member_and_admin_flows(server, browser):
     page.wait_for_url("**view=plan**")
     page.wait_for_selector("#tm-plan-account .tm-badge")
     assert "Đã lưu vào tài khoản" in page.inner_text("#tm-plan-account")
+    page.unroute("**/api/v1/plans/jobs/*")
+    trace = page.text_content(".tm-plan-side")  # the trace sits in a closed <details>
+    assert "“bún bò”" in trace and "1 lượt tìm không tìm thấy, đã bỏ qua." in trace and "“biển”" not in trace
 
     # Place page from the day view: favourite and review.
     request_id = page.evaluate("JSON.parse(sessionStorage.getItem('tm-plans'))[0].result.request_id")
