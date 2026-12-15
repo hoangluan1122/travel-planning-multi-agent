@@ -448,6 +448,7 @@ class CheckResult(Model):
     label: str = Field(max_length=200)
     passed: bool
     detail: str = Field(max_length=500)
+    misses: int = Field(default=0, ge=0, exclude=True)  # days the check failed on; for draft_score only
 
 
 class SelfCheckRound(Model):

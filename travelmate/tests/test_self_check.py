@@ -94,30 +94,34 @@ class ScriptedLLM:
         return self.drafts.pop(0)(data)
 
 
-def draft_with(*day_ids):
+def draft_with(*days):
+    """Each day is a list of (place_id, start, end). Meal frames are added by PlannerAgent itself."""
     def build(data):
         start = data.trip.start_date
-        return Draft(days=[
-            Day(date=start + timedelta(days=i), activities=[act(pid, 540 + j * 120, 640 + j * 120)
-                                                            for j, pid in enumerate(pids)])
-            for i, pids in enumerate(day_ids)
-        ])
+        return Draft(days=[Day(date=start + timedelta(days=i), activities=[act(*a) for a in acts])
+                           for i, acts in enumerate(days)])
     return build
+
+
+# Sights only, kept clear of the lunch (12:00) and dinner (18:30) frames the code enforces.
+def sights(*day_ids):
+    return draft_with(*[[(pid, 540 + j * 300, 660 + j * 300) for j, pid in enumerate(pids)] for pids in day_ids])
 
 
 class Provider(DemoProvider):
     async def search(self, trip):
-        return PlaceResult(places=[place("m", "Bảo tàng", "museum"), place("r", "Quán Cơm", "restaurant")])
+        return PlaceResult(places=[place("m", "Bảo tàng", "museum"), place("r", "Quán Cơm", "restaurant"),
+                                   place("b", "Quán Bún", "restaurant")])
 
     async def search_places(self, query):
-        return PlaceResult(places=[place("v", "Quán Chay", "restaurant")])
+        return PlaceResult(places=[place("v", "Làng hương Thủy Xuân", "attraction")])
 
 
 class OnePlan:
     async def plan(self, trip, context, previous=None, observations=()):
         from test_planning_pattern import plan_dict
 
-        return TravelPlan.model_validate(plan_dict([("restaurant", "chay")]))
+        return TravelPlan.model_validate(plan_dict([("attraction", "làng hương")]))
 
 
 def orchestrator(llm):
@@ -131,17 +135,17 @@ def orchestrator(llm):
 
 @pytest.mark.asyncio
 async def test_failed_check_is_fed_back_and_the_fixed_draft_is_kept():
-    llm = ScriptedLLM([draft_with(["m", "r"], ["r", "m"]), draft_with(["m", "v"], ["r", "m"])])
+    llm = ScriptedLLM([sights(["m"], ["m"]), sights(["m"], ["v"])])
     result = await orchestrator(llm).plan(TripRequest(**payload()))
     report = result.self_check
-    assert llm.feedback[0] == [] and any("chay" in f for f in llm.feedback[1])
+    assert llm.feedback[0] == [] and any("làng hương" in f for f in llm.feedback[1])
     assert report.revisions == 1 and report.chosen_round == 2 and report.final_passed
     assert any(a.place_id == "v" for d in result.draft.days for a in d.activities)
 
 
 @pytest.mark.asyncio
 async def test_a_worse_revision_does_not_replace_a_better_draft():
-    bad = draft_with(["m", "r"], ["r", "m"])
+    bad = sights(["m"], ["m"])
     llm = ScriptedLLM([bad, bad, bad])
     result = await orchestrator(llm).plan(TripRequest(**payload()))
     assert result.self_check.revisions == 2 and result.self_check.chosen_round == 1
@@ -154,7 +158,7 @@ async def test_invalid_revision_is_discarded():
         return Draft(days=[Day(date=data.trip.start_date, activities=[act("nowhere", 540, 600)]),
                            Day(date=data.trip.end_date, activities=[act("m", 540, 600)])])
 
-    llm = ScriptedLLM([draft_with(["m", "r"], ["r", "m"]), invented])
+    llm = ScriptedLLM([sights(["m"], ["m"]), invented])
     result = await orchestrator(llm).plan(TripRequest(**payload()))
     assert result.self_check.chosen_round == 1 and len(result.self_check.rounds) == 1
 
@@ -192,7 +196,7 @@ async def test_a_revision_that_errors_keeps_the_best_draft():
     def quota(data):
         raise Quota("rate limited")
 
-    llm = ScriptedLLM([draft_with(["m", "r"], ["r", "m"]), quota])
+    llm = ScriptedLLM([sights(["m"], ["m"]), quota])
     result = await orchestrator(llm).plan(TripRequest(**payload()))
     assert result.self_check.chosen_round == 1 and result.draft.days
 
@@ -222,3 +226,82 @@ def test_a_wish_is_met_by_the_word_with_its_accents_only():
 
     assert not wish_check("x", "y").passed  # "Biên" is not "biển"
     assert wish_check("b", "y").passed
+
+
+# --- meal frames enforced in code (a Huế plan on AWS had no lunch on any day) ---------------
+
+
+def test_meals_are_enforced_on_an_llm_draft_with_none():
+    from app.agents.rule_scheduler import with_meals
+
+    three = PlaceResult(places=[*PLACES.places, place("b", "Quán Bún", "restaurant")])
+    # Sightseeing straight through lunch and dinner, no restaurant at all.
+    llm_draft = Draft(days=[
+        Day(date=D1, activities=[act("m", 540, 780), act("t", 840, 1200)]),
+        Day(date=D2, activities=[act("g", 540, 660), act("p1", 1080, 1260)]),
+    ])
+    fixed = with_meals(llm_draft, three)
+    checks = review_draft(fixed, three, WeatherResult(days=[]))
+    assert {"breakfast", "meals", "dinner"} <= ids(checks, True), [c for c in checks if not c.passed]
+    for day in fixed.days:
+        meals = [a for a in day.activities if a.place_id in {"r", "v", "b"}]
+        assert [a.start_minute for a in meals] == [450, 720, 1110]  # 07:30, 12:00, 18:30
+        assert len({a.place_id for a in meals}) == 3
+        for a, b in zip(day.activities, day.activities[1:]):
+            assert a.end_minute <= b.start_minute  # no sight runs across a meal
+
+
+def test_a_meal_at_the_wrong_hour_is_moved_not_duplicated():
+    from app.agents.rule_scheduler import with_meals
+
+    draft = Draft(days=[Day(date=D1, activities=[act("m", 540, 660), act("r", 960, 1020), act("t", 1050, 1200)])])
+    fixed = with_meals(draft, PLACES)  # two restaurants: lunch and dinner, no breakfast
+    starts = {a.place_id: a.start_minute for a in fixed.days[0].activities}
+    assert starts["r"] in {720, 1110} and starts["v"] in {720, 1110} and len(starts) == 4  # t moved, not lost
+
+
+def test_check_meals_names_the_day_without_dinner_and_breakfast():
+    three = PlaceResult(places=[*PLACES.places, place("b", "Quán Bún", "restaurant")])
+    draft = Draft(days=[
+        Day(date=D1, activities=[act("b", 450, 495), act("m", 540, 660), act("v", 720, 780),
+                                 act("t", 840, 960), act("r", 1110, 1170)]),
+        Day(date=D2, activities=[act("g", 540, 660), act("r", 720, 780), act("p1", 840, 1020)]),
+    ])
+    checks = {c.id: c for c in review_draft(draft, three, WeatherResult(days=[]))}
+    assert checks["meals"].passed
+    assert not checks["dinner"].passed and D2.isoformat() in checks["dinner"].detail
+    assert D1.isoformat() not in checks["dinner"].detail
+    assert not checks["breakfast"].passed and D2.isoformat() in checks["breakfast"].detail
+
+
+def test_draft_score_prefers_fewer_days_missing_meals():
+    from app.agents.self_check import draft_score
+    from app.core.models import CheckResult
+
+    def miss(ident, days):
+        return CheckResult(id=ident, label=ident, passed=False, detail="x", misses=days)
+
+    lunch_gone_three_days = [miss("meals", 3)]
+    two_small_problems = [miss("dinner", 1), miss("repeats", 1)]
+    assert draft_score(two_small_problems) < draft_score(lunch_gone_three_days)
+    assert "misses" not in miss("meals", 3).model_dump()  # internal only, the API shape is unchanged
+
+
+def test_place_names_prefer_vietnamese_and_lose_shouting_capitals():
+    from app.tools.places.osm_places import display_name
+
+    tags = {"name": "Holy Cannons of the Citadel of Hue", "name:vi": "Cửu Vị Thần Công"}
+    assert display_name(tags["name"], tags) == "Cửu Vị Thần Công"
+    assert display_name("COM TAM DAN DA") == "Com Tam Dan Da"
+    assert display_name("Bún bò Huế O Cương") == "Bún bò Huế O Cương"  # normal names are left alone
+    assert display_name("KFC") == "KFC"  # a one-word brand stays as written
+
+
+def test_a_sight_across_lunch_moves_to_the_afternoon_instead_of_vanishing():
+    from app.agents.rule_scheduler import with_meals
+
+    draft = Draft(days=[Day(date=D1, activities=[act("m", 540, 630), act("t", 660, 840), act("v", 1110, 1170)])])
+    acts = with_meals(draft, PLACES).days[0].activities
+    tomb = next(a for a in acts if a.place_id == "t")
+    assert tomb.start_minute >= 13 * 60 + 15 and tomb.end_minute - tomb.start_minute == 180
+    assert all(a.end_minute <= b.start_minute for a, b in zip(acts, acts[1:]))

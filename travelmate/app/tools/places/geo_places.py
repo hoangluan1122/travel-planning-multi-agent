@@ -25,7 +25,7 @@ from pydantic import Field
 
 from app.core.base import AgentError
 from app.core.models import Model, Place
-from app.tools.places.osm_places import ATTRIBUTION, distance_m, normalized, safe_web_url
+from app.tools.places.osm_places import ATTRIBUTION, display_name, distance_m, normalized, safe_web_url
 from app.tools.places.vietnam_regions import load_catalog, name_key
 
 # Thẻ OpenStreetMap của từng loại địa điểm (ví dụ tourism:museum là điểm tham quan).
@@ -414,7 +414,7 @@ class GeoPlaceService:
             website = None
         place = Place(
             id=f"osm:{kind}/{identity}",
-            name=name.strip(),
+            name=display_name(name, tags),
             address=address,
             latitude=lat,
             longitude=lon,
@@ -789,7 +789,7 @@ class GeoPlaceService:
             website = None
         opening = tags.get("opening_hours") if isinstance(tags.get("opening_hours"), str) else None
         place = Place(
-            id=f"osm:{kind}/{identity}", name=name, address=text, latitude=lat, longitude=lon,
+            id=f"osm:{kind}/{identity}", name=display_name(name, tags), address=text, latitude=lat, longitude=lon,
             source="osm_nominatim", source_url=url, attribution=ATTRIBUTION, fetched_at=stamp,
             types=[item["type"]], coordinate_kind="point" if kind == "node" else "geometry_center",
             website_url=website, opening_hours_raw=opening,
@@ -927,7 +927,7 @@ class GeoPlaceService:
             phone = None
         place = Place(
             id=f"osm:{kind}/{identity}",
-            name=name,
+            name=display_name(name, props.get("extra") or {}),
             address=address,
             latitude=lat,
             longitude=lon,

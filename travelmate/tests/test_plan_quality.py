@@ -115,7 +115,8 @@ def test_best_known_follows_the_ticket_table_not_the_ranking():
     checks = review_draft(draft, museum_first, NO_RAIN)
     assert "famous" in ids(checks, False) and "Hoàng Thành Huế" in detail(checks, "famous")
     rules = rule_draft(TripRequest(**payload()), museum_first, NO_RAIN)
-    assert rules.days[0].activities[0].place_id == "dn"
+    breakfast, first_sight = rules.days[0].activities[:2]
+    assert breakfast.start_minute < 9 * 60 and first_sight.place_id == "dn"  # the day opens with breakfast
 
 
 def test_no_ticket_table_match_means_no_famous_check():
@@ -135,7 +136,7 @@ def test_rule_schedule_covers_the_famous_sights_and_spaces_meals():
     checks = review_draft(draft, ranked, NO_RAIN)
     assert {"famous", "meal_pacing"} <= ids(checks, True)
     first_day = [a.place_id for a in draft.days[0].activities]
-    assert first_day[0] == "dn" and "nm" not in first_day  # one stop per site, best known first
+    assert first_day[1] == "dn" and "nm" not in first_day  # one stop per site, best known first
 
 
 # --- the revision loop acts on the new checks -----------------------------------------------------
@@ -143,8 +144,12 @@ def test_rule_schedule_covers_the_famous_sights_and_spaces_meals():
 
 @pytest.mark.asyncio
 async def test_back_to_back_meals_are_fed_back_and_fixed():
-    # test_self_check's provider offers m (museum), r and v (restaurants).
-    llm = ScriptedLLM([draft_with(["r", "v", "m"], ["m", "r"]), draft_with(["v", "m"], ["m", "r"])])
+    # test_self_check's provider offers m (museum), v (attraction), r and b (restaurants). Both restaurants
+    # in the lunch window leave none for dinner: the code cannot fix that, the revision does.
+    llm = ScriptedLLM([
+        draft_with([("v", 540, 660), ("r", 720, 780), ("b", 800, 860)], [("m", 540, 660)]),
+        draft_with([("v", 540, 660)], [("m", 540, 660)]),
+    ])
     result = await orchestrator(llm).plan(TripRequest(**payload()))
     assert any("Bữa ăn quá dày" in f for f in llm.feedback[1])
     assert result.self_check.revisions == 1 and result.self_check.final_passed

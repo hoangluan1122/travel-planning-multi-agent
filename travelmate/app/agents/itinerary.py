@@ -4,6 +4,7 @@
 
 from datetime import timedelta
 
+from app.agents.rule_scheduler import with_meals
 from app.core.base import AgentError, BaseAgent
 from app.core.models import Activity, Day, Draft, PlannerInput
 
@@ -18,7 +19,8 @@ class PlannerAgent(BaseAgent[PlannerInput, Draft]):
         if not data.places.places:
             raise AgentError("No places found; change destination or criteria")
         if self.llm is not None:
-            return await self.llm.plan(data, context)
+            # The LLM places sights; breakfast, lunch and dinner frames are enforced in code.
+            return with_meals(await self.llm.plan(data, context), data.places)
         # Explicitly demo-only schedule, not a real route optimization.
         return Draft(
             days=[

@@ -23,6 +23,7 @@ OUTDOOR_TYPES = {"park", "viewpoint", "beach", "peak", "nature_reserve", "zoo", 
 RAIN_CODES = set(range(51, 68)) | set(range(80, 83)) | set(range(95, 100))
 LUNCH_FROM, LUNCH_TO = 10 * 60 + 30, 14 * 60 + 30
 DINNER_FROM, DINNER_TO = 17 * 60 + 30, 20 * 60 + 30
+BREAKFAST_FROM, BREAKFAST_TO = 6 * 60 + 30, 9 * 60 + 30
 MAX_OUTDOOR_ON_RAINY_DAY = 1
 MAX_MEALS_PER_DAY = 3
 MIN_MINUTES_BETWEEN_MEALS = 3 * 60
@@ -79,30 +80,43 @@ def check_meals(draft, places):
                    for a in acts if a.place_id in places):
             missing.append(day.date.isoformat())
     return [CheckResult(
-        id="meals", label="Mỗi ngày có bữa trưa", passed=not missing,
+        id="meals", label="Mỗi ngày có bữa trưa", passed=not missing, misses=len(missing),
         detail="Ngày nào kéo qua trưa cũng có quán ăn trong khung 10:30–14:30." if not missing else
         f"Thiếu quán ăn trong khung 10:30–14:30 các ngày: {', '.join(missing)}.",
     )]
 
 
-# Ngày đi chơi trọn ngày (kéo qua trưa) phải có bữa tối ở quán ăn 17:30-20:30; quán cà phê không tính là bữa.
-def check_dinner(draft, places):
-    """A full day (one that spans lunch) ends with a meal place starting between 17:30 and 20:30."""
-    if sum(bool(MEAL_TYPES & set(p.types)) for p in places.values()) < 2:
-        return []  # lunch and dinner cannot be the same place, so one restaurant cannot cover both
+# Ngày đi chơi trọn ngày (kéo qua trưa) phải có bữa sáng và bữa tối ở quán ăn; quán cà phê không tính là bữa.
+def check_meal_window(draft, places, check_id, label, meal, earliest, latest, min_places):
+    """A full day (one that spans lunch) has a meal place starting between earliest and latest.
+
+    min_places: meal places needed before the rule applies (a day cannot eat twice at one place).
+    """
+    if sum(bool(MEAL_TYPES & set(p.types)) for p in places.values()) < min_places:
+        return []
     missing = []
     for day in draft.days:
         acts = day.activities
         if not acts or min(a.start_minute for a in acts) > 12 * 60 or max(a.end_minute for a in acts) < 13 * 60:
             continue  # not a full day
-        if not any(MEAL_TYPES & set(places[a.place_id].types) and DINNER_FROM <= a.start_minute <= DINNER_TO
+        if not any(MEAL_TYPES & set(places[a.place_id].types) and earliest <= a.start_minute <= latest
                    for a in acts if a.place_id in places):
             missing.append(day.date.isoformat())
+    window = f"{hhmm(earliest)}–{hhmm(latest)}"
     return [CheckResult(
-        id="dinner", label="Mỗi ngày có bữa tối", passed=not missing,
-        detail="Ngày đi trọn ngày nào cũng có quán ăn tối trong khung 17:30–20:30." if not missing else
-        f"Thiếu bữa tối ở quán ăn (17:30–20:30) các ngày: {', '.join(missing)}. Quán cà phê không thay bữa tối.",
+        id=check_id, label=label, passed=not missing, misses=len(missing),
+        detail=f"Ngày đi trọn ngày nào cũng có {meal} ở quán ăn trong khung {window}." if not missing else
+        f"Thiếu {meal} ở quán ăn ({window}) các ngày: {', '.join(missing)}. Quán cà phê không thay bữa ăn.",
     )]
+
+
+def check_dinner(draft, places):
+    return check_meal_window(draft, places, "dinner", "Mỗi ngày có bữa tối", "bữa tối", DINNER_FROM, DINNER_TO, 2)
+
+
+def check_breakfast(draft, places):
+    return check_meal_window(draft, places, "breakfast", "Mỗi ngày có bữa sáng", "bữa sáng",
+                             BREAKFAST_FROM, BREAKFAST_TO, 3)
 
 
 # Không ăn liên tục: tối đa 3 bữa một ngày, mỗi bữa cách nhau 3 giờ.
@@ -217,7 +231,7 @@ def review_draft(draft, ranked, weather, wishes=()):
     """Run every check. wishes: (label, keyword, candidate place ids) per stated wish."""
     places = {p.id: p for p in ranked.places}
     return (check_wishes(draft, places, wishes) + check_famous(draft, places) + check_meals(draft, places)
-            + check_dinner(draft, places) + check_meal_pacing(draft, places) + check_rain(draft, places, weather) + check_repeats(draft, places))
+            + check_dinner(draft, places) + check_breakfast(draft, places) + check_meal_pacing(draft, places) + check_rain(draft, places, weather) + check_repeats(draft, places))
 
 
 # Chuyển các tiêu chí không đạt thành góp ý gửi cho LLM.
@@ -233,6 +247,10 @@ def feedback_from(checks):
 
 
 def draft_score(checks):
-    """Lower is better: unmet stated wishes first (what the user asked for), then other failures."""
+    """Lower is better: unmet stated wishes first (what the user asked for), then how much failed.
+
+    A failed check weighs as many days as it names (a missing lunch on three days is worse than on one),
+    so the draft with fewer problems always wins, not the one with fewer failed rules.
+    """
     wishes = sum(not c.passed for c in checks if c.id.startswith("wish:"))
-    return wishes, sum(not c.passed for c in checks)
+    return wishes, sum(max(c.misses, 1) for c in checks if not c.passed)
