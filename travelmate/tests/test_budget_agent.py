@@ -170,3 +170,16 @@ def test_landmark_tickets_match_by_city_and_free_entry_is_zero():
     assert ticket_for(sight("Dinh Độc Lập", "Quận 1, TP.HCM"), "Hồ Chí Minh").adult_vnd == 65000
     # A name in another city does not borrow its fee.
     assert ticket_for(sight("Bảo tàng Lịch sử", "Hoàn Kiếm, Hà Nội"), "Hà Nội") is None
+
+
+async def test_over_budget_is_never_silent_and_names_the_cuts():
+    from app.agents.orchestrator import budget_warnings
+
+    # Huế, 3 days, 2 people: the high estimate tops a 3 million budget.
+    over = await estimate(trip(days=3, budget=3_000_000))
+    assert over.total_high_vnd > over.budget_vnd
+    [warning] = budget_warnings(over)
+    assert "vượt ngân sách 3.000.000 ₫" in warning and "Nên cắt trước:" in warning
+    assert over.savings[0].label in warning  # the biggest cut by name
+    fits = await estimate(trip(days=3, budget=50_000_000))
+    assert budget_warnings(fits) == []

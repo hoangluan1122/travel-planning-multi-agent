@@ -147,6 +147,21 @@ def checked_weather(result):
     return result
 
 
+# Chi phí ước tính (mức cao) vượt ngân sách: nói rõ vượt bao nhiêu và nên cắt ở đâu, không im lặng.
+def budget_warnings(budget):
+    """One warning when the high estimate tops the budget, with the biggest cuts by name."""
+    from app.agents.budget import vnd
+
+    high = budget.total_high_vnd if budget.total_high_vnd is not None else budget.estimated_high_vnd
+    if high is None or budget.budget_vnd is None or high <= budget.budget_vnd:
+        return []
+    cuts = "; ".join(f"{t.label} (bớt tới {vnd(t.saving_vnd)})" for t in budget.savings[:2])
+    return [f"Chi phí ước tính có thể lên tới {vnd(high)}, vượt ngân sách {vnd(budget.budget_vnd)} khoảng "
+            f"{vnd(high - budget.budget_vnd)}. "
+            + (f"Nên cắt trước: {cuts}." if cuts else
+               "Có thể bớt điểm có vé, chọn quán bình dân hơn hoặc hạ mức chi tiêu.")]
+
+
 # Gom kết quả các agent thành PlanResponse, gộp cảnh báo của mọi bước.
 def plan_response(context, mode, draft, ranked, weather, budget, memory=None, stays=()):
     from app.agents.day_route import closed_warnings, shorten_routes
@@ -165,6 +180,7 @@ def plan_response(context, mode, draft, ranked, weather, budget, memory=None, st
         + ranked.warnings
         + weather.warnings
         + closed_warnings(draft, ranked.places)
+        + budget_warnings(budget)
         + ["Bản nháp: giờ mở cửa chỉ kiểm tra được khi OpenStreetMap có ghi; nên xác nhận lại trước khi đi."]
         # Lodging/food/transport are estimated from the reference table; warn only when they are not.
         + ([] if budget.total_high_vnd is not None else ["Chi phí chưa bao gồm đầy đủ lưu trú, ăn uống và di chuyển."]),

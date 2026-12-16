@@ -204,25 +204,38 @@ def check_rain(draft, places, weather):
 
 # Không lặp một địa điểm qua nhiều ngày khi còn nơi cùng loại chưa dùng.
 def check_repeats(draft, places):
-    """A place is not repeated across days while unused places of the same kind remain."""
-    days_of = {}
-    for day in draft.days:
-        for a in day.activities:
-            days_of.setdefault(a.place_id, set()).add(day.date)
-    used = set(days_of)
-    repeated = []
-    for place_id, dates in days_of.items():
-        if len(dates) < 2 or place_id not in places:
-            continue
-        kind = (places[place_id].types or ["?"])[0]
-        if any(pid not in used and (p.types or ["?"])[0] == kind for pid, p in places.items()):
-            repeated.append(places[place_id].name)
+    """No place twice while unused places of the same kind remain.
+
+    A restaurant or cafe counts every visit on the trip (eating at one place three times in three
+    days is a repeat); a sight counts the days it is on. A repeat with nothing else of its kind
+    left passes, and the detail says why.
+    """
     if len(draft.days) < 2:
         return []
+
+    def kind(place):
+        types = set(place.types)
+        return "meal" if MEAL_TYPES & types else "cafe" if "cafe" in types else (place.types or ["?"])[0]
+
+    visits, days_of = {}, {}
+    for day in draft.days:
+        for a in day.activities:
+            visits[a.place_id] = visits.get(a.place_id, 0) + 1
+            days_of.setdefault(a.place_id, set()).add(day.date)
+    repeated, forced = [], []
+    for place_id, count in visits.items():
+        if place_id not in places:
+            continue
+        group = kind(places[place_id])
+        if (count if group in ("meal", "cafe") else len(days_of[place_id])) < 2:
+            continue
+        spare = any(pid not in visits and kind(p) == group for pid, p in places.items())
+        (repeated if spare else forced).append(f"{places[place_id].name} ({count} lần)")
+    why = f" Lặp vì không còn chỗ cùng loại khác trong danh sách: {', '.join(forced)}." if forced else ""
     return [CheckResult(
-        id="repeats", label="Không lặp địa điểm khi còn lựa chọn khác", passed=not repeated,
-        detail="Không có địa điểm nào bị lặp không cần thiết." if not repeated else
-        f"Lặp lại trong nhiều ngày dù còn chỗ cùng loại chưa dùng: {', '.join(repeated)}.",
+        id="repeats", label="Không lặp địa điểm khi còn lựa chọn khác", passed=not repeated, misses=len(repeated),
+        detail=(("Không có địa điểm nào bị lặp không cần thiết." if not repeated else
+                f"Lặp lại dù còn chỗ cùng loại chưa dùng: {', '.join(repeated)}.") + why)[:500],
     )]
 
 

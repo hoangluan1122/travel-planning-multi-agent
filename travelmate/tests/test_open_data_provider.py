@@ -572,3 +572,44 @@ async def test_a_keyword_that_names_another_kind_is_found_there_and_said_so():
         PlaceSearchRequest(destination="Hội An", category="attraction", keyword="cà phê"))
     assert [p.name for p in result.places] == ["Cà Phê Xóm Ruộng"]
     assert result.warnings[0].startswith("Không có địa điểm loại “tham quan” khớp “cà phê”")
+
+
+async def test_english_only_names_take_the_osm_vietnamese_name_when_it_exists():
+    from app.core.models import Place
+    from app.tools.places.geo_places import GeoPlaceService
+
+    class Client:  # the OSM API answers for the nodes asked; Lien Hoa has no name:vi in OSM
+        def __init__(self):
+            self.asked = []
+
+        async def get(self, url, params, ttl=300, timeout=10):
+            self.asked.append((url, params))
+            return {"elements": [
+                {"type": "node", "id": 14351300838, "tags": {"name": "Holy Cannons of the Citadel of Hue",
+                                                              "name:vi": "Cửu vị Thần công"}},
+                {"type": "node", "id": 11914764769, "tags": {"name": "Lien Hoa"}},
+            ]}, None, False, url
+
+    def spot(pid, name):
+        return Place(id=pid, name=name, address="Huế", latitude=16.47, longitude=107.58, source="osm")
+
+    client = Client()
+    provider = OpenDataProvider(images=False, geo=GeoPlaceService(client=client), heritage=0)
+    places = [spot("osm:node/14351300838", "Holy Cannons of the Citadel of Hue"),
+              spot("osm:node/11914764769", "Lien Hoa"), spot("osm:node/1", "Lăng Tự Đức")]
+    out = await provider.with_vietnamese_names(places)
+    assert [p.name for p in out] == ["Cửu vị Thần công", "Lien Hoa", "Lăng Tự Đức"]  # nothing invented
+    assert client.asked == [("https://api.openstreetmap.org/api/0.6/nodes.json",
+                             [("nodes", "14351300838,11914764769")])]  # names with Vietnamese letters skip it
+
+
+async def test_a_failed_name_lookup_keeps_the_names():
+    from app.core.models import Place
+
+    class Down:
+        async def vietnamese_names(self, ids):
+            raise TimeoutError
+
+    place = Place(id="osm:node/2", name="Holy Cannons", address="Huế", latitude=16.47, longitude=107.58, source="osm")
+    provider = OpenDataProvider(images=False, geo=Down(), heritage=0)
+    assert await provider.with_vietnamese_names([place]) == [place]

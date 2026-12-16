@@ -29,10 +29,11 @@ def test_zigzag_morning_is_straightened_and_lunch_keeps_its_time():
     out = shorten_routes(Draft(days=[zigzag]), PLACES).days[0]
     assert [a.place_id for a in out.activities] == ["a", "b", "c", "d", "lunch"]
     assert day_km(out, BY_ID) < day_km(zigzag, BY_ID)
-    # Each sight keeps its own visit length; the stretch starts at 08:00 and still ends at 11:55.
+    # Each sight keeps its own visit length; the stretch starts at 08:00. d, 1 km from lunch, would end at
+    # 11:55 with lunch at 12:00: it ends 10 minutes earlier so there is time to get there.
     lengths = {a.place_id: a.end_minute - a.start_minute for a in out.activities}
-    assert lengths == {"a": 90, "b": 10, "c": 60, "d": 30, "lunch": 60}
-    assert out.activities[0].start_minute == 480 and out.activities[3].end_minute == 715
+    assert lengths == {"a": 90, "b": 10, "c": 60, "d": 25, "lunch": 60}
+    assert out.activities[0].start_minute == 480 and out.activities[3].end_minute == 710
     assert out.activities[-1].start_minute == 720  # lunch untouched
     assert all(x.end_minute <= y.start_minute for x, y in zip(out.activities, out.activities[1:]))
 
@@ -154,3 +155,26 @@ def test_a_sight_is_not_planned_while_it_is_closed():
     stuck = Draft(days=[Day(date=tuesday, activities=[Activity(place_id="museum", start_minute=750, end_minute=870)])])
     assert closed_warnings(stuck, places) == [
         "museum: lịch đến lúc 12:30 ngày 08/12, nhưng theo giờ trên OpenStreetMap nơi này mở lúc 13:30."]
+
+
+# --- travel time between stops (Huế: the royal tombs are far apart) ---------------------------
+
+
+def test_two_far_apart_stops_are_not_back_to_back():
+    from app.agents.day_route import travel_minutes
+
+    tombs = [place("tu_duc", 107.5627), place("minh_mang", 107.5741), place("noon", 107.5797, ["restaurant"])]
+    tombs[1] = tombs[1].model_copy(update={"latitude": 16.3876})  # Lăng Minh Mạng, ~9 km south of Tự Đức
+    by_id = {p.id: p for p in tombs}
+    planned = day(("tu_duc", 480, 600), ("minh_mang", 605, 700), ("noon", 720, 780))
+    out = shorten_routes(Draft(days=[planned]), tombs).days[0].activities
+    trip = travel_minutes(by_id["tu_duc"], by_id["minh_mang"])
+    assert trip >= 25
+    assert {a.place_id for a in out} == {"tu_duc", "minh_mang", "noon"} and out[-1].start_minute == 720
+    for here, there in zip(out, out[1:]):  # the tombs 5 minutes apart now have the drive between them
+        assert there.start_minute - here.end_minute >= travel_minutes(by_id[here.place_id], by_id[there.place_id])
+
+
+def test_unknown_places_keep_the_planned_times():
+    planned = day(("x", 480, 540), ("y", 545, 600))  # not in the place list: no distance, nothing moves
+    assert shorten_routes(Draft(days=[planned]), PLACES).days[0] == planned

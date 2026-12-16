@@ -173,6 +173,28 @@ def with_meals(draft, places):
         while len(acts) > MAX_ACTIVITIES:  # make room by dropping the latest sight, never a meal
             acts.remove(next(a for a in reversed(acts) if not is_meal(a)))
         days.append(day.model_copy(update={"activities": acts}))
+    return without_repeated_food(draft.model_copy(update={"days": days}), places)
+
+
+# Một quán ăn / quán cà phê chỉ xuất hiện một lần trong cả chuyến khi còn quán cùng loại chưa dùng.
+def without_repeated_food(draft, places):
+    """A restaurant or cafe seen earlier in the trip is swapped for an unused one of its kind, if any."""
+    by_id = {p.id: p for p in places.places}
+    pools = {k: [p.id for p in places.places if kind_of(p) == k] for k in ("meal", "cafe")}
+    used = {a.place_id for d in draft.days for a in d.activities}
+    seen, days = set(), []
+    for day in draft.days:
+        acts = []
+        for a in day.activities:
+            kind = kind_of(by_id[a.place_id]) if a.place_id in by_id else None
+            if kind in pools and a.place_id in seen:
+                spare = next((i for i in pools[kind] if i not in used), None)
+                if spare is not None:
+                    used.add(spare)
+                    a = a.model_copy(update={"place_id": spare})
+            seen.add(a.place_id)
+            acts.append(a)
+        days.append(day.model_copy(update={"activities": acts}))
     return draft.model_copy(update={"days": days})
 
 
