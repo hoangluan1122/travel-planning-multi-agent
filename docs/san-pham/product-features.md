@@ -172,6 +172,13 @@ Tìm có phân biệt dấu tiếng Việt: “lăng” không còn ra “Làng�
   - Chat câu hỏi ghép, được hai chuyên gia trả lời; lịch sử chat được lưu.
   - Admin duyệt đánh giá; điểm 5/5 hiện trên trang địa điểm.
 
+## Âm thanh khi bấm
+
+- `frontend/travelmate-v2/sound.js`: tạo bằng Web Audio ngay trên trình duyệt, không tải file.
+- **Mặc định tắt.** Người dùng tự bật bằng nút **Âm thanh** ở chân trang; trình duyệt ghi nhớ lựa chọn.
+- Khi bật: tiếng "tách" nhẹ cho nút và thẻ, "pop" khi thả tim, chuông ngắn khi có thông báo.
+- Kiểm thử: `tests/test_ui_e2e.py` kiểm tra nút bắt đầu ở trạng thái tắt, bật được và được ghi nhớ.
+
 ## Giới hạn còn lại
 
 - Chưa đăng nhập bằng Google/Facebook, chưa xác minh email khi đăng ký.
