@@ -305,3 +305,62 @@ def test_a_sight_across_lunch_moves_to_the_afternoon_instead_of_vanishing():
     tomb = next(a for a in acts if a.place_id == "t")
     assert tomb.start_minute >= 13 * 60 + 15 and tomb.end_minute - tomb.start_minute == 180
     assert all(a.end_minute <= b.start_minute for a, b in zip(acts, acts[1:]))
+
+
+# --- no restaurant or cafe twice on the trip (a Huế plan ate at one place three times) --------
+
+
+def hue_food():
+    return PlaceResult(places=[
+        place("dn", "Hoàng Thành Huế", "museum"), place("td", "Lăng Tự Đức", "tomb"),
+        place("kd", "Bún bò Huế Kim Đồng", "fast_food"), place("ct", "Com Tam Dan Da", "restaurant"),
+        place("cz", "Cozy Restaurant", "restaurant"), place("lh", "Liên Hoa", "restaurant"),
+        place("ni", "Nina's Cafe", "restaurant"), place("hn", "Hạnh", "restaurant"),
+        place("lg", "Lago Coffee House", "cafe"), place("nq", "Nhà Quìn", "cafe"),
+    ])
+
+
+def test_a_restaurant_eaten_at_three_times_fails_the_repeat_check():
+    repeats = Draft(days=[
+        Day(date=D1, activities=[act("kd", 450, 495), act("dn", 540, 690), act("ct", 720, 780),
+                                 act("lg", 900, 960), act("cz", 1110, 1170)]),
+        Day(date=D2, activities=[act("kd", 450, 495), act("td", 540, 690), act("ct", 720, 780),
+                                 act("lg", 900, 960), act("kd", 1110, 1170)]),
+    ])
+    check = next(c for c in review_draft(repeats, hue_food(), WeatherResult(days=[])) if c.id == "repeats")
+    assert not check.passed and check.misses == 3
+    assert "Bún bò Huế Kim Đồng (3 lần)" in check.detail and "Lago Coffee House (2 lần)" in check.detail
+
+
+def test_meal_frames_swap_a_repeated_restaurant_for_an_unused_one():
+    from app.agents.rule_scheduler import with_meals
+
+    llm = Draft(days=[
+        Day(date=D1, activities=[act("kd", 450, 495), act("dn", 540, 690), act("ct", 720, 780), act("lg", 900, 960),
+                                 act("cz", 1110, 1170)]),
+        Day(date=D2, activities=[act("kd", 450, 495), act("td", 540, 690), act("ct", 720, 780), act("lg", 900, 960),
+                                 act("cz", 1110, 1170)]),
+    ])
+    fixed = with_meals(llm, hue_food())
+    food = [a.place_id for d in fixed.days for a in d.activities if a.place_id not in {"dn", "td"}]
+    assert len(food) == len(set(food)) == 8  # 6 meals and 2 cafes, all different
+    check = next(c for c in review_draft(fixed, hue_food(), WeatherResult(days=[])) if c.id == "repeats")
+    assert check.passed
+
+
+def test_a_repeat_with_no_other_place_left_passes_and_says_why():
+    two = PlaceResult(places=[place("m", "Bảo tàng", "museum"), place("t", "Lăng Tự Đức", "tomb"),
+                              place("r", "Quán Cơm", "restaurant")])
+    draft = Draft(days=[Day(date=D1, activities=[act("m", 540, 660), act("r", 720, 780)]),
+                        Day(date=D2, activities=[act("t", 540, 660), act("r", 720, 780)])])
+    check = next(c for c in review_draft(draft, two, WeatherResult(days=[])) if c.id == "repeats")
+    assert check.passed and "không còn chỗ cùng loại khác" in check.detail and "Quán Cơm (2 lần)" in check.detail
+
+
+def test_open_data_keeps_enough_restaurants_for_three_meals_a_day():
+    import inspect
+
+    from app.tools.places.open_data_provider import OpenDataProvider
+
+    defaults = inspect.signature(OpenDataProvider).parameters
+    assert defaults["meals"].default >= 9 and defaults["cafes"].default >= 3  # 3 days x 3 meals, 1 cafe a day

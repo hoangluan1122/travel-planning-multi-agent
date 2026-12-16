@@ -324,12 +324,14 @@ class GeoPlaceService:
         photon_url="https://photon.komoot.io",
         geocoding_url="https://geocoding-api.open-meteo.com/v1/search",
         overpass_url="https://overpass-api.de/api/interpreter",
+        osm_api_url="https://api.openstreetmap.org/api/0.6",
         nominatim_url="https://nominatim.openstreetmap.org",
     ):
         self.client = client or PublicGeoClient()
         self.photon_url = photon_url.rstrip("/")
         self.geocoding_url = geocoding_url
         self.overpass_url = overpass_url
+        self.osm_api_url = osm_api_url.rstrip("/")
         self.nominatim_url = nominatim_url.rstrip("/")
 
     # Danh thắng có tên quanh điểm đến (Overpass), gần nhất trước.
@@ -376,6 +378,25 @@ class GeoPlaceService:
             if normalized(place.name) not in seen:
                 seen.add(normalized(place.name))
                 out.append(place)
+        return out
+
+    # Tên tiếng Việt (name:vi) cho các địa điểm OSM mà Photon chỉ trả tên tiếng Anh. Đọc thẳng từ API của
+    # OpenStreetMap (mỗi loại node/way/relation một lượt, nhiều điểm một lúc); Overpass công cộng hay quá tải.
+    async def vietnamese_names(self, place_ids):
+        """{place id: OSM name:vi} for "osm:<kind>/<id>" places that have one."""
+        ids = {}
+        for pid in place_ids:
+            kind, _, number = pid.removeprefix("osm:").partition("/")
+            if pid.startswith("osm:") and kind in {"node", "way", "relation"} and number.isdigit():
+                ids.setdefault(kind, []).append(number)
+        out = {}
+        for kind, numbers in ids.items():
+            payload, _, _, _ = await self.client.get(
+                f"{self.osm_api_url}/{kind}s.json", [(f"{kind}s", ",".join(numbers[:100]))], ttl=86400, timeout=8)
+            for item in payload.get("elements") or []:
+                vi = (item.get("tags") or {}).get("name:vi")
+                if isinstance(vi, str) and vi.strip() and item.get("type") == kind:
+                    out[f"osm:{kind}/{item['id']}"] = vi.strip()
         return out
 
     # Đổi một kết quả Overpass thành Place; bỏ nơi không phải điểm tham quan.
