@@ -133,8 +133,14 @@ def orchestrator(llm):
     return PlanningOrchestrator(registry, provider, OnePlan())
 
 
+@pytest.fixture
+def no_gap_filling(monkeypatch):
+    # These tests drive the revision loop; gap filling would schedule the wished place itself.
+    monkeypatch.setattr("app.agents.planning.fill_gaps", lambda draft, places, weather=None: draft)
+
+
 @pytest.mark.asyncio
-async def test_failed_check_is_fed_back_and_the_fixed_draft_is_kept():
+async def test_failed_check_is_fed_back_and_the_fixed_draft_is_kept(no_gap_filling):
     llm = ScriptedLLM([sights(["m"], ["m"]), sights(["m"], ["v"])])
     result = await orchestrator(llm).plan(TripRequest(**payload()))
     report = result.self_check
@@ -144,7 +150,7 @@ async def test_failed_check_is_fed_back_and_the_fixed_draft_is_kept():
 
 
 @pytest.mark.asyncio
-async def test_a_worse_revision_does_not_replace_a_better_draft():
+async def test_a_worse_revision_does_not_replace_a_better_draft(no_gap_filling):
     bad = sights(["m"], ["m"])
     llm = ScriptedLLM([bad, bad, bad])
     result = await orchestrator(llm).plan(TripRequest(**payload()))

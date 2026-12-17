@@ -333,18 +333,23 @@ class OpenDataProvider:
         landmarks_ok = landmarks is None or (landmarks.done() and landmarks.result() is not None)
         return result, bool(places) and not failures and landmarks_ok
 
-    # Photon chỉ trả tên mặc định (thường là tiếng Anh ở điểm du lịch); OSM có name:vi thì dùng tên đó.
+    # Photon chỉ trả tên mặc định (tiếng Anh, hoặc tiếng Việt thiếu dấu như "Hùng Vuong inn"); OSM có name:vi thì
+    # dùng tên đó. Không có thì giữ nguyên, không đoán dấu.
     async def with_vietnamese_names(self, places):
-        """Places named without any Vietnamese letter get OSM's name:vi when it has one; never invented."""
-        plain = [p.id for p in places if p.name.isascii()]
+        """Places from OSM get its name:vi when it has one and differs; never invented."""
+        osm_ids = [p.id for p in places if p.id.startswith("osm:")]
         lookup = getattr(self.geo, "vietnamese_names", None)
-        if not plain or lookup is None:
+        if not osm_ids or lookup is None:
             return places
         try:
-            names = await lookup(plain)
+            names = await lookup(osm_ids)
         except Exception:  # optional: Overpass is often busy; the names just stay as they were
             return places
-        return [p.model_copy(update={"name": display_name(names[p.id])}) if p.id in names else p for p in places]
+        def better(place, vi):  # an English/unaccented name, or the same words with their accents
+            return vi != place.name and (place.name.isascii() or plain(vi) == plain(place.name))
+
+        return [p.model_copy(update={"name": display_name(names[p.id])}) if p.id in names and better(p, names[p.id])
+                else p for p in places]
 
     # Nơi ở gần đó: chỉ tên và vị trí, không có giá phòng.
     async def stays(self, location):
