@@ -177,3 +177,11 @@ def test_password_reset_links_use_the_public_address(tmp_path):
     _, member = signup(c, "lan@example.com", "Lan")
     link = c.post(f"/api/v1/admin/users/{member['id']}/reset-link", headers=admin).json()["link"]
     assert link.startswith("https://travelmate.example.vn/?view=forgot&reset=")
+
+
+def test_destination_suggestions_are_public_and_keep_accents(client):
+    response = client.get("/api/v1/destinations")  # no sign-in, no token: the home page uses it
+    assert response.status_code == 200
+    names = response.json()["destinations"]
+    assert {"Đà Lạt", "Huế", "Đà Nẵng", "Phú Quốc"} <= set(names) and len(names) == len(set(names))
+    assert 'src="/ui/travelmate-v2/destinations.js"' in client.get("/").text

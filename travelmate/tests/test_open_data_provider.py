@@ -588,6 +588,10 @@ async def test_english_only_names_take_the_osm_vietnamese_name_when_it_exists():
                 {"type": "node", "id": 14351300838, "tags": {"name": "Holy Cannons of the Citadel of Hue",
                                                               "name:vi": "Cửu vị Thần công"}},
                 {"type": "node", "id": 11914764769, "tags": {"name": "Lien Hoa"}},
+                {"type": "node", "id": 4526208991, "tags": {"name": "Hùng Vuong inn"}},
+                {"type": "node", "id": 3, "tags": {"name": "Cafe Muoi", "name:vi": "Cà phê Muối"}},
+                {"type": "node", "id": 5, "tags": {"name": "Quan Hung Vuong", "name:vi": "Quán Hùng Vương"}},
+                {"type": "node", "id": 1, "tags": {"name": "Hoàng Thành Huế", "name:vi": "Hoàng Thành"}},
             ]}, None, False, url
 
     def spot(pid, name):
@@ -596,11 +600,17 @@ async def test_english_only_names_take_the_osm_vietnamese_name_when_it_exists():
     client = Client()
     provider = OpenDataProvider(images=False, geo=GeoPlaceService(client=client), heritage=0)
     places = [spot("osm:node/14351300838", "Holy Cannons of the Citadel of Hue"),
-              spot("osm:node/11914764769", "Lien Hoa"), spot("osm:node/1", "Lăng Tự Đức")]
+              spot("osm:node/11914764769", "Lien Hoa"), spot("osm:node/4526208991", "Hùng Vuong inn"),
+              spot("osm:node/3", "CAFE MUOI"), spot("osm:node/5", "Quán Hung Vuong"), spot("osm:node/1", "Hoàng Thành Huế"),
+              spot("demo-1", "Quan Com")]
     out = await provider.with_vietnamese_names(places)
-    assert [p.name for p in out] == ["Cửu vị Thần công", "Lien Hoa", "Lăng Tự Đức"]  # nothing invented
+    # OSM has a Vietnamese name: use it. It has none: keep the name as it is, never guess the accents.
+    # A Vietnamese name is only replaced by the same words with accents, never by a shorter name.
+    assert [p.name for p in out] == ["Cửu vị Thần công", "Lien Hoa", "Hùng Vuong inn", "Cà phê Muối", "Quán Hùng Vương",
+                                     "Hoàng Thành Huế", "Quan Com"]
+    assert [p.id for p in out] == [p.id for p in places]  # ids never change
     assert client.asked == [("https://api.openstreetmap.org/api/0.6/nodes.json",
-                             [("nodes", "14351300838,11914764769")])]  # names with Vietnamese letters skip it
+                             [("nodes", "14351300838,11914764769,4526208991,3,5,1")])]  # only OSM places are asked
 
 
 async def test_a_failed_name_lookup_keeps_the_names():

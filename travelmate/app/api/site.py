@@ -98,6 +98,15 @@ def create_site_router(deps: ApiDeps):
             "signup_open": settings.travelmate_signup_open,
         }
 
+    # Gợi ý cho ô "Bạn muốn đi đâu?": các điểm đến hệ thống biết tên (34 tỉnh + nơi du lịch phổ biến).
+    @router.get("/api/v1/destinations")
+    async def destinations():
+        """Destination names the planner knows, for the destination box suggestions (public, no AI)."""
+        from app.tools.places.destination_names import known_names
+        from app.tools.places.place_media import plain
+
+        return {"destinations": sorted(set(known_names().values()), key=plain)}
+
     # Số lượt AI đã dùng hôm nay; ai có quyền ai:unlimited (admin) không bị giới hạn (limit None).
     @router.get("/api/v1/me/usage")
     async def my_usage(request: Request, credentials: Credentials):

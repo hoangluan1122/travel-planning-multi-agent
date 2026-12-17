@@ -274,3 +274,49 @@ def test_company_pages_and_contact_inbox(server, browser):
 
     assert not errors, errors
     context.close()
+
+
+def test_destination_box_suggests_places_without_accents(server, browser):
+    errors = []
+    context = browser.new_context()
+    page = context.new_page()
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+
+    # Home page: typing "da lat" offers "Đà Lạt"; the keyboard picks it without submitting the form.
+    page.goto(f"{server}?view=home")
+    box = page.locator("input[name=destination]").first
+    box.click()
+    box.type("da lat")
+    page.wait_for_selector(".tm-suggest li[role=option]")
+    assert "Đà Lạt" in page.locator(".tm-suggest li[role=option]").all_inner_texts()
+    assert box.get_attribute("aria-expanded") == "true"
+    box.press("ArrowDown")
+    box.press("Enter")
+    assert box.input_value() == "Đà Lạt" and "view=home" in page.url
+    assert box.get_attribute("aria-expanded") == "false"
+
+    # Create page: the mouse picks; nonsense gets a short note instead of an empty box.
+    page.goto(f"{server}?view=create")
+    box = page.locator("[data-form=create] [name=destination]")
+    box.click()
+    box.type("hue")
+    page.locator(".tm-suggest li[role=option]", has_text="Huế").first.click()
+    assert box.input_value() == "Huế"
+    box.fill("")
+    box.type("qqzz")
+    page.wait_for_selector(".tm-suggest-note")
+    assert "Không có gợi ý phù hợp" in page.inner_text(".tm-suggest-note")
+    box.press("Escape")
+    assert page.locator(".tm-suggest").first.is_hidden()
+
+    # The list cannot load: a short note, and the box still takes free text.
+    other = context.new_page()
+    other.route("**/api/v1/destinations", lambda route: route.fulfill(status=503, body="{}"))
+    other.goto(f"{server}?view=create")
+    box = other.locator("[data-form=create] [name=destination]")
+    box.click()
+    box.type("da")
+    other.wait_for_selector("text=Không tải được gợi ý")
+    assert box.input_value() == "da"
+    assert not errors, errors
+    context.close()
