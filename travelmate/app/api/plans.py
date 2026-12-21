@@ -84,8 +84,9 @@ def create_plans_router(deps: ApiDeps, provider, orchestrator, jobs, photos=None
     async def search_places(query: PlaceSearchRequest):
         try:
             result = await provider.search_places(query)
-            result = result.model_copy(update={"places": await deps.visible(result.places)})
-            await deps.remember(result.places)
+            result = result.model_copy(update={"places": await deps.visible(result.places),
+                                               "alternatives": await deps.visible(result.alternatives)})
+            await deps.remember(result.places + result.alternatives)  # both open on the place page
             return result
         except TimeoutError:
             raise HTTPException(504, "Place lookup timed out") from None

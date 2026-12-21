@@ -61,6 +61,9 @@ TAGS = {
         "leisure:nature_reserve",
     },
 }
+# Cảnh sông nước: gợi ý thay thế khi không có biển (sông, hồ, đầm phá, vịnh, điểm ngắm cảnh, bãi biển).
+TAGS["water"] = {"natural:water", "natural:bay", "natural:wetland", "natural:beach", "waterway:river",
+                 "waterway:waterfall", "tourism:viewpoint", "place:island"}
 # Nominatim (live OpenStreetMap search) finds places of a kind by English phrase; results are then kept
 # only if their tag is in TAGS[category], exactly as for Photon.
 NOMINATIM_PHRASES = {
@@ -68,6 +71,7 @@ NOMINATIM_PHRASES = {
     "hotel": ("hotel", "guest house", "hostel"),
     "attraction": ("tourist attraction", "museum", "viewpoint", "park"),
     "heritage": ("tomb", "temple", "archaeological site"),
+    "water": ("lake", "river", "viewpoint"),
 }
 # OpenStreetMap marks a place that stopped trading or was demolished with a lifecycle prefix or end date.
 LIFECYCLE_PREFIXES = ("disused:", "abandoned:", "was:", "demolished:", "razed:", "removed:")

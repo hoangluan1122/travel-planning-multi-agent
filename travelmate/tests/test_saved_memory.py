@@ -51,7 +51,7 @@ class TwoPlaces(DemoProvider):
         base = (await super().search(trip)).places[0]
         return PlaceResult(
             places=[
-                base.model_copy(update={"id": "market", "name": "Chợ đêm"}),
+                base.model_copy(update={"id": "pagoda", "name": "Chùa Cầu"}),  # a landmark too: only the interest decides
                 base.model_copy(update={"id": "museum", "name": "Bảo tàng Chăm"}),
             ]
         )
@@ -156,8 +156,8 @@ async def test_saved_memory_reaches_ranking_planner_and_warnings(tmp_path, kind)
     without = await orchestrator(registry(MemoryAgent(), RecordingPlanner())).plan(trip())
     result = await orchestrator(registry(MemoryAgent(store(tmp_path)), planner)).plan(trip())
 
-    assert [p.id for p in without.places] == ["market", "museum"]
-    assert [p.id for p in result.places] == ["museum", "market"]  # saved interest re-ranks
+    assert [p.id for p in without.places] == ["pagoda", "museum"]
+    assert [p.id for p in result.places] == ["museum", "pagoda"]  # saved interest re-ranks
     assert planner.inputs[0].preferences.interests == ["Bảo tàng"]
     assert planner.inputs[0].preferences.source == "request_and_saved_memory"
     assert any("sở thích đã lưu" in w for w in result.warnings)

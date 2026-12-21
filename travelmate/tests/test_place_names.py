@@ -100,4 +100,4 @@ async def test_names_are_accented_in_the_pool_the_schedule_the_stays_and_the_not
     assert [s.name for s in result.stays] == ["Hùng Vương Inn", "Meliá Vinpearl Huế"]
     text = " ".join(result.warnings) + " ".join(c.detail for r in result.self_check.rounds for c in r.checks)
     assert "Điềm Phùng Thị" in text and not any(bad in text for bad in FIXED)  # "gợi ý thay thế" included
-    assert [p.id for p in result.places] == [p.id for p in HUE]  # ids never change
+    assert {p.id for p in result.places} == {p.id for p in HUE}  # ids never change (order is the ranking's)
