@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 PLACE_CACHE_TTL_S = 24 * 3600
 # Bump when what a place search returns changes (e.g. photos), so cached results are not reused.
 # Tăng số này khi đổi dữ liệu trả về để bỏ qua kết quả cũ đã lưu.
-PLACE_CACHE_VERSION = 5  # 5: OSM name:vi for every OSM place; 4: 12 restaurants and 4 cafes (a 3-day trip needs 9 meals); 3: live OSM only (no Wikipedia list), closed places dropped, photos checked by position
+PLACE_CACHE_VERSION = 6  # 6: known phrases accented, generic names dropped; 5: OSM name:vi for every OSM place; 4: 12 restaurants and 4 cafes (a 3-day trip needs 9 meals); 3: live OSM only (no Wikipedia list), closed places dropped, photos checked by position
 
 
 # Bộ nhớ đệm: lần tạo lịch thứ hai cho cùng thành phố bỏ qua ~15 giây tra bản đồ.

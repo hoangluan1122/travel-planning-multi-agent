@@ -40,13 +40,36 @@ CATEGORIES = {
 
 # Tên hiện cho người dùng: ưu tiên tên tiếng Việt (name:vi) nếu OSM có, và đổi tên VIẾT HOA TOÀN BỘ
 # ("COM TAM DAN DA") thành dạng dễ đọc ("Com Tam Dan Da").
+# Cụm từ không dấu chỉ có một cách đọc trong tên quán/điểm ở Việt Nam. Từ đứng một mình như "Lang" (Làng hay
+# Lăng?) hay "Hue" (Huế hay Huệ?) thì không đoán: giữ nguyên.
+ACCENTED_PHRASES = {
+    "com tam": "Cơm Tấm", "com ga": "Cơm Gà", "com hen": "Cơm Hến", "quan com": "Quán Cơm", "bun bo": "Bún Bò",
+    "bun cha ca": "Bún Chả Cá", "bun cha": "Bún Chả", "banh mi": "Bánh Mì", "banh xeo": "Bánh Xèo",
+    "banh cuon": "Bánh Cuốn", "mi quang": "Mì Quảng", "pho bo": "Phở Bò", "hai san": "Hải Sản",
+    "lau & nuong": "Lẩu & Nướng", "lau nuong": "Lẩu Nướng", "ca phe": "Cà Phê", "caphe": "Cà Phê",
+    "nha hang": "Nhà Hàng", "quan an": "Quán Ăn", "lang bich hoa": "Làng Bích Họa", "ha noi": "Hà Nội",
+    "da nang": "Đà Nẵng", "hoi an": "Hội An", "sai gon": "Sài Gòn", "da lat": "Đà Lạt", "phuong nam": "Phương Nam",
+}
+BY_LETTERS = {k.replace(" ", ""): v for k, v in ACCENTED_PHRASES.items()}  # "CaPhe", "Ca Phe" and "ca  phe" alike
+PHRASE_PATTERN = re.compile(r"(?<![a-z])(?:" + "|".join(r"\s*".join(map(re.escape, k.split()))
+                                                       for k in sorted(ACCENTED_PHRASES, key=len, reverse=True))
+                            + r")(?![a-z])", re.IGNORECASE)
+
+
+def accented(name):
+    """Known unaccented phrases with their accents, in a name with no accents at all; the rest unchanged."""
+    if not name.isascii():
+        return name  # already Vietnamese (or partly): leave it as the source wrote it
+    return PHRASE_PATTERN.sub(lambda m: BY_LETTERS[re.sub(r"\s+", "", m.group(0)).casefold()], name)
+
+
 def display_name(name, tags=None):
-    """The name to show: OSM's Vietnamese name when tagged, ALL-CAPS names in title case."""
+    """The name to show: OSM's Vietnamese name when tagged, ALL-CAPS names in title case, known phrases accented."""
     vi = (tags or {}).get("name:vi")
     name = (vi if isinstance(vi, str) and vi.strip() else name).strip()
     if name.isupper() and len(name.split()) > 1:
         name = " ".join(w.capitalize() for w in name.split())
-    return name
+    return accented(name)
 
 
 # Viết thường, bỏ dấu (kể cả chữ Đ).

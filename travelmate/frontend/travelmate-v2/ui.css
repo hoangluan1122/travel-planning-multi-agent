@@ -475,6 +475,9 @@ body:has(.tm-chat) .tm-footer{display:none}
 .tm-pin-meal{background:#C2502F}
 .tm-leg{list-style:none;margin:-4px 0 12px 92px;padding:2px 0 2px 14px;border-left:2px dashed var(--tm-line);color:var(--tm-muted);font-size:13px}
 @media (max-width:720px){.tm-day-map{height:280px}.tm-leg{margin-left:18px}}
+.tm-free{list-style:none;margin:-4px 0 12px 92px;padding:4px 10px;border-left:3px solid var(--tm-line);background:rgba(0,0,0,.03);color:var(--tm-muted);font-size:13px;display:flex;gap:8px}
+.tm-mini-timeline .tm-free{margin:0;font-size:13px}.tm-mini-timeline .tm-free::before{background:transparent!important}
+@media (max-width:720px){.tm-free{margin-left:18px}}
 
 /* Open now / closed, from OpenStreetMap hours (open-hours.js). Đang mở cửa / đã đóng cửa. */
 .tm-open{display:inline-flex;align-items:center;gap:6px;margin:4px 0;font-size:13px;font-weight:600}
