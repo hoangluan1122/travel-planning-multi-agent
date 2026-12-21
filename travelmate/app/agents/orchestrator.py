@@ -162,10 +162,19 @@ def budget_warnings(budget):
                "Có thể bớt điểm có vé, chọn quán bình dân hơn hoặc hạ mức chi tiêu.")]
 
 
+# Tên hiển thị chuẩn (có dấu) cho mọi địa điểm trong kết quả; tên đã đúng thì giữ nguyên.
+def named(places):
+    from app.tools.places.osm_places import display_name
+
+    return [p if (name := display_name(p.name)) == p.name else p.model_copy(update={"name": name}) for p in places]
+
+
 # Gom kết quả các agent thành PlanResponse, gộp cảnh báo của mọi bước.
 def plan_response(context, mode, draft, ranked, weather, budget, memory=None, stays=()):
     from app.agents.day_route import closed_warnings, free_time, shorten_routes
 
+    # Every orchestrator: names accented in the pool and the stays, whatever source or cache they came from.
+    ranked, stays = ranked.model_copy(update={"places": named(ranked.places)}), named(stays)
     # Every orchestrator: sights between meals open on arrival and in the shortest order.
     draft = shorten_routes(draft, ranked.places)
     return PlanResponse(
