@@ -43,24 +43,57 @@ CATEGORIES = {
 # Cụm từ không dấu chỉ có một cách đọc trong tên quán/điểm ở Việt Nam. Từ đứng một mình như "Lang" (Làng hay
 # Lăng?) hay "Hue" (Huế hay Huệ?) thì không đoán: giữ nguyên.
 ACCENTED_PHRASES = {
-    "com tam": "Cơm Tấm", "com ga": "Cơm Gà", "com hen": "Cơm Hến", "quan com": "Quán Cơm", "bun bo": "Bún Bò",
-    "bun cha ca": "Bún Chả Cá", "bun cha": "Bún Chả", "banh mi": "Bánh Mì", "banh xeo": "Bánh Xèo",
+    "com tam": "Cơm Tấm", "com ga": "Cơm Gà", "com hen": "Cơm Hến", "quan com": "Quán Cơm", "bun bo hue": "Bún Bò Huế",
+    "bun bo": "Bún Bò", "bun cha ca": "Bún Chả Cá", "bun cha": "Bún Chả", "banh mi": "Bánh Mì", "banh xeo": "Bánh Xèo",
     "banh cuon": "Bánh Cuốn", "mi quang": "Mì Quảng", "pho bo": "Phở Bò", "hai san": "Hải Sản",
     "lau & nuong": "Lẩu & Nướng", "lau nuong": "Lẩu Nướng", "ca phe": "Cà Phê", "caphe": "Cà Phê",
     "nha hang": "Nhà Hàng", "quan an": "Quán Ăn", "lang bich hoa": "Làng Bích Họa", "ha noi": "Hà Nội",
     "da nang": "Đà Nẵng", "hoi an": "Hội An", "sai gon": "Sài Gòn", "da lat": "Đà Lạt", "phuong nam": "Phương Nam",
+    "dan da": "Dân Dã", "lien hoa": "Liên Hoa", "hung vuong inn": "Hùng Vương Inn", "hung vuong": "Hùng Vương",
+    "vinpearl hue": "Vinpearl Huế",
 }
-BY_LETTERS = {k.replace(" ", ""): v for k, v in ACCENTED_PHRASES.items()}  # "CaPhe", "Ca Phe" and "ca  phe" alike
-PHRASE_PATTERN = re.compile(r"(?<![a-z])(?:" + "|".join(r"\s*".join(map(re.escape, k.split()))
-                                                       for k in sorted(ACCENTED_PHRASES, key=len, reverse=True))
-                            + r")(?![a-z])", re.IGNORECASE)
+# Tên riêng đã biết mà nguồn ghi sai dấu (không chỉ thiếu dấu): sửa cả khi các từ đã mang dấu khác.
+KNOWN_NAMES = {"diem phung thi": "Điềm Phùng Thị"}
+CANONICAL = {**ACCENTED_PHRASES, **KNOWN_NAMES}
+# Các từ phải cách nhau ("Saigon" trong "Hotel Saigon Morin" là thương hiệu, không phải "sai gon").
+PHRASE_PATTERN = re.compile(r"(?<![a-z0-9])(?:" + "|".join(r"\s+".join(map(re.escape, k.split()))
+                                                          for k in sorted(CANONICAL, key=len, reverse=True))
+                            + r")(?![a-z0-9])")
+
+
+def folded(text):
+    """Lowercase without accents, one character per character of text, so match positions line up."""
+    out = []
+    for ch in text:
+        base = unicodedata.normalize("NFD", ch.lower().replace("đ", "d"))
+        out.append("".join(c for c in base if not unicodedata.combining(c))[:1] or ch)
+    return "".join(out)
+
+
+def word_fits(word, canonical):
+    """A word may take the canonical accents if it has none yet, or already has exactly them."""
+    return folded(word) == word.lower() or word.casefold() == canonical.casefold()
 
 
 def accented(name):
-    """Known unaccented phrases with their accents, in a name with no accents at all; the rest unchanged."""
-    if not name.isascii():
-        return name  # already Vietnamese (or partly): leave it as the source wrote it
-    return PHRASE_PATTERN.sub(lambda m: BY_LETTERS[re.sub(r"\s+", "", m.group(0)).casefold()], name)
+    """Known phrases with their accents, wherever they are written without (or, for KNOWN_NAMES, with wrong) accents.
+
+    Idempotent: a phrase already written with its accents is left as the source wrote it, case included. A word
+    with other accents ("Quận" where the table says "Quán") stops the phrase: that is another name.
+    """
+    name = unicodedata.normalize("NFC", name)
+    out, last = [], 0
+    for match in PHRASE_PATTERN.finditer(folded(name)):
+        key = " ".join(match.group(0).split())
+        canonical, span = CANONICAL[key], name[match.start():match.end()]
+        if span.casefold() == canonical.casefold():
+            continue
+        words, wanted = span.split(), canonical.split()
+        unaccented = folded(span) == span.lower()  # "CaPhe": one word written for two
+        if key in KNOWN_NAMES or unaccented or (len(words) == len(wanted) and all(map(word_fits, words, wanted))):
+            out += [name[last:match.start()], canonical]
+            last = match.end()
+    return "".join(out) + name[last:]
 
 
 def display_name(name, tags=None):

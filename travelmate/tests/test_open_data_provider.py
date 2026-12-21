@@ -632,10 +632,10 @@ async def test_a_failed_name_lookup_keeps_the_names():
     "raw,shown",
     [
         # Live AWS 21/12: unaccented OSM names, with the phrases that can only be read one way.
-        ("Com Tam Dan Da", "Cơm Tấm Dan Da"), ("Lang Bich hoa Da Nang", "Làng Bích Họa Đà Nẵng"),
+        ("Com Tam Dan Da", "Cơm Tấm Dân Dã"), ("Lang Bich hoa Da Nang", "Làng Bích Họa Đà Nẵng"),
         ("LAU & NUONG HA NOI", "Lẩu & Nướng Hà Nội"), ("CaPhe Phuong Nam", "Cà Phê Phương Nam"),
-        # Not certain, so kept: "Lang" alone (Làng or Lăng?), "Hue" (Huế or Huệ?), names already with accents.
-        ("Lang Tu Duc", "Lang Tu Duc"), ("Lien Hoa", "Lien Hoa"), ("Hùng Vuong inn", "Hùng Vuong inn"),
+        # Not certain, so kept: "Lang" alone (Làng or Lăng?), "Hue" alone (Huế or Huệ?).
+        ("Lang Tu Duc", "Lang Tu Duc"), ("Lien Hoa", "Liên Hoa"), ("Hùng Vuong inn", "Hùng Vương Inn"),
         ("Quan Com Hue Ngon BBQ", "Quán Cơm Hue Ngon BBQ"),
     ],
 )

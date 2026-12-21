@@ -23,7 +23,7 @@ import re
 from pydantic import ValidationError
 
 from app.agents.day_route import fill_gaps, is_meal, shorten_routes
-from app.agents.orchestrator import checked_places, checked_weather, plan_response, validate_draft
+from app.agents.orchestrator import checked_places, checked_weather, named, plan_response, validate_draft
 from app.agents.plan_jobs import report as report_stage
 from app.agents.rule_scheduler import rule_draft
 from app.agents.self_check import draft_score, feedback_from, review_draft
@@ -376,6 +376,8 @@ class PlanningOrchestrator:
         # Bước 5: xếp hạng theo sở thích.
         report_stage("ranking")
         ranked = await run("recommendation", RecommendationInput(places=candidates, preferences=preferences))
+        # Tên có dấu ngay từ đây: lịch, tự kiểm tra và gợi ý thay thế đều đọc tên từ danh sách này.
+        ranked = ranked.model_copy(update={"places": named(ranked.places)})
         # Mong muốn cụ thể của người dùng; bước tự kiểm tra xem lịch đã đáp ứng chưa.
         # Gộp trùng có thể giữ bản ghi khác (giàu dữ liệu hơn) của cùng một bãi biển: tính cả bản đó là đạt.
         wishes = [
