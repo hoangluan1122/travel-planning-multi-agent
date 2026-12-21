@@ -19,7 +19,15 @@ logger = logging.getLogger(__name__)
 PLACE_CACHE_TTL_S = 24 * 3600
 # Bump when what a place search returns changes (e.g. photos), so cached results are not reused.
 # Tăng số này khi đổi dữ liệu trả về để bỏ qua kết quả cũ đã lưu.
-PLACE_CACHE_VERSION = 6  # 6: known phrases accented, generic names dropped; 5: OSM name:vi for every OSM place; 4: 12 restaurants and 4 cafes (a 3-day trip needs 9 meals); 3: live OSM only (no Wikipedia list), closed places dropped, photos checked by position
+PLACE_CACHE_VERSION = 7  # 7: pool quotas, distances, near-duplicates merged, ranking notes; 6: known phrases accented, generic names dropped; 5: OSM name:vi for every OSM place; 4: 12 restaurants and 4 cafes (a 3-day trip needs 9 meals); 3: live OSM only (no Wikipedia list), closed places dropped, photos checked by position
+
+
+# Lượt tìm theo từ khoá (trang Khám phá, các lượt tìm của Planning Agent) được dùng lại trong 6 giờ.
+SEARCH_CACHE_TTL_S = 6 * 3600
+
+
+def norm(text):
+    return " ".join(unicodedata.normalize("NFC", text).casefold().split())
 
 
 # Bộ nhớ đệm: lần tạo lịch thứ hai cho cùng thành phố bỏ qua ~15 giây tra bản đồ.
@@ -43,6 +51,28 @@ class CachingProvider:
         # "Đà Nẵng", "đà nẵng" and " Đà  Nẵng " share one entry.
         destination = " ".join(unicodedata.normalize("NFC", trip.destination).casefold().split())
         return f"{self.name}:v{PLACE_CACHE_VERSION}:{destination}"
+
+    # Cùng điểm đến + danh mục + từ khoá + bán kính + số lượng thì dùng lại; kết quả thiếu vì một nguồn chậm
+    # (ghi chú PARTIAL_NOTE) không được lưu.
+    async def search_places(self, query):
+        from app.tools.places.open_data_provider import PARTIAL_NOTE
+
+        key = f"{self.name}:v{PLACE_CACHE_VERSION}:q:" + "|".join([
+            norm(query.destination), query.category, norm(query.keyword), str(query.radius_m), str(query.limit),
+            query.location_id or ""])
+        try:
+            cached = await asyncio.to_thread(self.store.cached_places, key, SEARCH_CACHE_TTL_S)
+            if cached is not None:
+                return PlaceResult.model_validate(cached)
+        except Exception as exc:  # a broken cache must never break a search
+            logger.warning("place_cache read outcome=failed error_type=%s", type(exc).__name__)
+        result = await self.inner.search_places(query)
+        if PARTIAL_NOTE not in result.warnings:
+            try:
+                await asyncio.to_thread(self.store.cache_places, key, result.model_dump(mode="json"))
+            except Exception as exc:
+                logger.warning("place_cache write outcome=failed error_type=%s", type(exc).__name__)
+        return result
 
     async def search(self, trip):
         key = self.key(trip)

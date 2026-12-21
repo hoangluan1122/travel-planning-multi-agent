@@ -27,6 +27,21 @@ from app.tools.places.destination_names import cleaned, closest
 from app.tools.places.geo_places import GeoPlaceService, LocalityChoiceRequired
 from app.tools.places.osm_places import display_name
 from app.tools.places.place_media import WikipediaImages, plain
+from app.tools.places.same_place import drop_near_duplicates, same_place
+from app.tools.places.search_quality import (
+    ALTERNATIVES,
+    MIN_RESULTS,
+    POOL_QUOTA,
+    RADIUS_TIERS,
+    WATER_WORDS,
+    destination_parts,
+    expanded,
+    key,
+    km,
+    nearest_first,
+    ranked,
+    with_distance,
+)
 from app.tools.places.vietnam_regions import load_catalog
 from app.tools.prices.ticket_prices import apply_tickets
 from app.tools.weather_history import WeatherHistory
@@ -42,11 +57,27 @@ SOURCE_NOTE = (
 KIND_LABELS = {"attraction": "tham quan", "restaurant": "ăn uống", "hotel": "lưu trú"}
 # Kết quả xác định điểm đến được nhớ 10 phút (tìm địa điểm và thời tiết dùng chung).
 LOCALITY_TTL_S = 600
+# Thời gian chờ tối đa cho một nguồn (một nhóm địa điểm, một từ khoá phụ); quá thì trả phần đã có kèm ghi chú.
+SOURCE_TIMEOUT_S = 12
+PARTIAL_NOTE = "Một nguồn địa điểm trả lời chậm nên kết quả có thể chưa đủ; thử lại sau ít phút để xem thêm."
 
 
 # Không có nơi nào ở Việt Nam khớp tên người dùng nhập.
 class DestinationNotFound(UserError):
     """No place in Vietnam matches what the traveller typed."""
+
+
+# Người dùng ghi nhiều điểm đến trong một ô ("Huế và Đà Nẵng"): nhận ra từng nơi, đề nghị tạo chuyến riêng.
+class SeveralDestinations(UserError):
+    """Two or more real destinations in one field; one plan covers one destination for now."""
+
+    def __init__(self, parts):
+        self.parts = parts
+        names = ", ".join(f"“{p}”" for p in parts)
+        super().__init__(
+            f"Đã nhận ra {len(parts)} điểm đến: {names}. TravelMate hiện lập mỗi lịch cho một điểm đến, chưa nối "
+            f"nhiều chặng trong một chuyến. Hãy tạo {len(parts)} chuyến riêng, mỗi chuyến một nơi (ví dụ “{parts[0]}” "
+            f"rồi “{parts[1]}”), và chia số ngày cho từng nơi.")
 
 
 # Lower ranks first. Within a rank the source's distance order is kept, so landmarks beat
@@ -175,7 +206,7 @@ class OpenDataProvider:
     """Implements search(trip), forecast(trip) and search_places(query) like the other providers."""
 
     def __init__(
-        self, geo=None, weather=None, radius_m=5000, attractions=12, meals=12, cafes=4, max_parks=2,
+        self, geo=None, weather=None, radius_m=5000, attractions=15, meals=12, cafes=4, max_parks=2,
         heritage_radius_m=15000, heritage=8, stays=5, images=None, history=None, backup_weather=None,
         contact="",
     ):
@@ -184,6 +215,9 @@ class OpenDataProvider:
         self.radius_m = radius_m
         self.heritage_radius_m, self.heritage = heritage_radius_m, heritage
         self.stay_limit = stays
+        # Tối thiểu mỗi nhóm trong pool, không quá số lượng nguồn này được cấu hình để trả.
+        self.quota = {"sights": min(POOL_QUOTA["sights"], attractions + heritage),
+                      "food": min(POOL_QUOTA["food"], meals + cafes), "stays": min(POOL_QUOTA["stays"], stays)}
         self.images = images if images is not None else WikipediaImages()
         # Sights when Photon is down (it often is: a free public server); False turns it off.
         # Past years' weather for trip days beyond the 16-day forecast; False turns it off.
@@ -228,6 +262,7 @@ class OpenDataProvider:
             return await self.resolve_one(destination)
         except DestinationNotFound:
             pass
+        await self.refuse_several(destination)
         shorter = cleaned(destination)
         if shorter:
             try:
@@ -247,6 +282,18 @@ class OpenDataProvider:
             f"Không tìm thấy địa danh “{destination}” ở Việt Nam. Kiểm tra lại chính tả, hoặc ghi tên thành phố "
             "hay tỉnh, ví dụ “Đà Lạt”, “Hạ Long”. TravelMate hiện chỉ lập lịch cho điểm đến trong Việt Nam."
         )
+
+    # "Huế và Đà Nẵng": mỗi phần là một địa danh thật thì báo rõ (không báo "không tìm thấy"); không thì thôi.
+    async def refuse_several(self, destination):
+        parts = destination_parts(destination)
+        if not parts:
+            return
+        for part in parts:
+            try:
+                await self.resolve_one(part)
+            except (UserError, AgentError, TimeoutError):
+                return
+        raise SeveralDestinations(parts)
 
     # Tên khớp nhiều nơi thì chọn nơi phù hợp nhất và ghi chú cho người dùng.
     async def resolve_one(self, destination):
@@ -309,24 +356,31 @@ class OpenDataProvider:
             if landmarks is not None and not landmarks.done():
                 landmarks.cancel()
 
-    # Phần thân của việc tìm, theo các bước ở đầu file.
+    # Phần thân của việc tìm, theo các bước ở đầu file. Các nhóm chạy song song, mỗi nhóm có hạn chờ riêng.
     async def _search(self, trip, location, warnings, landmarks):
         # Live OpenStreetMap only (Photon, else Nominatim): no Wikipedia list of sights, which brought back
         # places that had closed or changed. A source that fails is reported, not papered over.
-        places, failures = [], 0
-        for category, pick in self.pickers.items():
-            try:
-                found, _, _ = await self.geo.discover(location, category, self.radius_m)
-            except (AgentError, TimeoutError):
-                failures += 1
-                continue
-            places.extend(pick(found))
-        # Nearby stays (Photon) are fetched while heritage sites load; then photos for both.
+        async def group(category, pick):
+            found, _, _ = await asyncio.wait_for(self.geo.discover(location, category, self.radius_m), SOURCE_TIMEOUT_S)
+            return pick(found)
+
+        # Nearby stays (Photon) are fetched while the other groups and heritage sites load; then photos for all.
         stays_task = asyncio.create_task(self.stays(location))
+        places, failures = [], 0
         try:
+            for got in await asyncio.gather(*(group(c, p) for c, p in self.pickers.items()), return_exceptions=True):
+                if isinstance(got, (AgentError, TimeoutError)):
+                    failures += 1
+                elif isinstance(got, BaseException):
+                    raise got
+                else:
+                    places.extend(got)
             places.extend(await self.heritage_sites(location, places, landmarks))
         finally:
             stays = await stays_task
+        places, stays = await self.fill_quota(location, places, stays)
+        places = drop_near_duplicates(with_distance(places, location.latitude, location.longitude))
+        stays = drop_near_duplicates(with_distance(stays, location.latitude, location.longitude))
         places = await self.with_vietnamese_names(places)
         if self.images:  # one pass for both: photos load concurrently within one time budget
             enriched = await self.images.enrich(places + stays)
@@ -338,9 +392,63 @@ class OpenDataProvider:
             warnings.append("Một nhóm địa điểm không tải được; danh sách có thể thiếu.")
         if not places:
             warnings.append(f"Không thấy địa điểm trong bán kính {self.radius_m // 1000} km quanh trung tâm.")
+        warnings += self.thin_notes(trip.destination, places, stays)
         result = PlaceResult(places=places, warnings=warnings + [SOURCE_NOTE], stays=stays)
         landmarks_ok = landmarks is None or (landmarks.done() and landmarks.result() is not None)
         return result, bool(places) and not failures and landmarks_ok
+
+    # Mỗi nhóm (tham quan, ăn uống, lưu trú) dưới mức tối thiểu thì tìm lại trong bán kính rộng hơn theo bậc;
+    # địa điểm mới ở ngoài bán kính gốc được đánh dấu "lân cận".
+    async def fill_quota(self, location, places, stays):
+        """Groups below POOL_QUOTA get the same search in RADIUS_TIERS, one tier at a time, new places 'lân cận'."""
+        def food(place):
+            return bool((MEAL_TYPES | {"cafe"}) & set(place.types))
+
+        def short(name):
+            have = stays if name == "stays" else [p for p in places if food(p) == (name == "food")]
+            return self.quota[name] - len(have)
+
+        async def widen(name, category):
+            added = []
+            for radius in RADIUS_TIERS:
+                need = short(name) - len(added)
+                if need <= 0:
+                    break
+                try:
+                    found, _, _ = await asyncio.wait_for(self.geo.discover(location, category, radius), SOURCE_TIMEOUT_S)
+                except (AgentError, TimeoutError):
+                    break
+                taken = places + stays + added
+                fresh = [p for p in unique_plausible(found) if not any(p.id == t.id or same_place(p, t) for t in taken)]
+                if name == "sights":
+                    fresh = pick_attractions(fresh, need, max_parks=2)
+                elif name == "food":
+                    fresh = [p for p in fresh if food(p)][:need]
+                else:
+                    fresh = fresh[:need]
+                added += with_distance(fresh, location.latitude, location.longitude, nearby_beyond=self.radius_m)
+            return added
+
+        names = {"sights": "attraction", "food": "restaurant", "stays": "hotel"}
+        wanted = [n for n in names if short(n) > 0]
+        found = await asyncio.gather(*(widen(n, names[n]) for n in wanted))
+        for name, added in zip(wanted, found):
+            if name == "stays":
+                stays = stays + added
+            else:
+                places = places + added
+        return places, stays
+
+    # Nhóm nào vẫn dưới mức tối thiểu sau khi nới bán kính thì nói rõ số thật, không bịa thêm.
+    def thin_notes(self, destination, places, stays):
+        food = sum(bool((MEAL_TYPES | {"cafe"}) & set(p.types)) for p in places)
+        have = {"sights": len(places) - food, "food": food, "stays": len(stays)}
+        labels = {"sights": "tham quan", "food": "ăn uống", "stays": "lưu trú"}
+        thin = [f"{labels[n]} {have[n]}/{self.quota[n]}" for n in labels if have[n] < self.quota[n]]
+        if not thin:
+            return []
+        return [f"Dữ liệu bản đồ quanh {destination} còn ít ({', '.join(thin)}) dù đã mở rộng tới "
+                f"{km(RADIUS_TIERS[-1])}; địa điểm ghi “lân cận” ở xa trung tâm hơn."]
 
     # Photon chỉ trả tên mặc định (tiếng Anh, hoặc tiếng Việt thiếu dấu như "Hùng Vuong inn"); OSM có name:vi thì
     # dùng tên đó. Không có thì giữ nguyên, không đoán dấu.
@@ -366,7 +474,7 @@ class OpenDataProvider:
         if not self.stay_limit:
             return []
         try:
-            found, _, _ = await self.geo.discover(location, "hotel", self.radius_m)
+            found, _, _ = await asyncio.wait_for(self.geo.discover(location, "hotel", self.radius_m), SOURCE_TIMEOUT_S)
         except (AgentError, TimeoutError):
             return []
         return unique_plausible(found)[: self.stay_limit]
@@ -403,54 +511,29 @@ class OpenDataProvider:
             return None
 
     # Tìm theo từ khoá (trang Khám phá, chat, Planning Agent). Photon tìm mờ nên kết quả được lọc lại theo
-    # tên, có xét dấu tiếng Việt.
+    # tên, có xét dấu tiếng Việt. Từ khoá được mở rộng bằng từ đồng nghĩa; ít kết quả thì nới bán kính theo bậc.
     async def search_places(self, query, other_kinds=True):
         """other_kinds: a keyword that finds nothing of the chosen kind is tried on the other kinds, since the
         words say what the traveller wants ("cà phê" picked under sights is a café)."""
         location, warnings = await self.locate(query.destination)
-        found, _, _ = await self.geo.discover(location, query.category, query.radius_m, query.keyword)
         keyword = query.keyword.strip()
-        if keyword:
-            # Photon also returns loose fuzzy hits ("chùa" → "Phan Bội Châu"): keep only places whose
-            # name contains the keyword (accents aside; keyword_filter checks accents below).
-            found = [p for p in found if keyword_matches(p, keyword) or loosely_named(p, keyword)]
-            english = KEYWORD_ENGLISH.get(" ".join(words(keyword)))
-            if english:  # OSM names are often English ("Vegetarian restaurant")
-                try:
-                    more, _, _ = await self.geo.discover(location, query.category, query.radius_m, english)
-                except AgentError:
-                    more = []
-                found += [p for p in more if keyword_matches(p, english) or loosely_named(p, english)]
-            # Photon's keyword search returns few, fuzzy hits; also match the keyword against the
-            # nearby list (and historic sites for sights) by name or type, accents included.
-            extra = []
-            for category, radius in [(query.category, query.radius_m)] + (
-                    [("heritage", self.heritage_radius_m)] if query.category == "attraction" else []):
-                try:
-                    nearby, _, _ = await self.geo.discover(location, category, radius)
-                except AgentError:
-                    continue
-                extra += [p for p in nearby if keyword_matches(p, query.keyword)]
-            if query.category == "attraction":
-                # A keyword usually names one landmark, and landmarks often lie outside the
-                # default 3 km (Ngũ Hành Sơn ~8 km, Tràng An ~6 km from the centre).
-                radius = max(query.radius_m, self.heritage_radius_m)
-                landmarks = await self.landmarks(location, radius, keyword) or []
-                try:
-                    named, _, _ = await self.geo.discover(location, "landmark", radius, keyword)
-                except (AgentError, TimeoutError):
-                    named = []
-                named = [p for p in named if loosely_named(p, keyword) and sight_like(p)]
-                # The site itself before its gate building or a namesake park (distance order kept).
-                landmarks += sorted(named, key=attraction_rank)
-                ids = set()
-                landmarks = [p for p in landmarks if p.id not in ids and not ids.add(p.id)]
-                found = landmarks + [p for p in found if p.id not in ids]
-            seen = {p.id for p in found}
-            found = found + [p for p in extra if p.id not in seen and not seen.add(p.id)]
-            found = keyword_filter(found, query.keyword)
-            found.sort(key=lambda p: not keyword_matches(p, query.keyword))
-        found = unique_plausible(found)[: query.limit]
+        # The other-kinds retry looks for the keyword alone: its synonyms were for the kind asked for.
+        terms = expanded(keyword) if other_kinds else expanded(keyword)[:1]
+        # A keyword for a sight is already looked for in the heritage radius (landmarks lie outside the centre).
+        base = max(query.radius_m, self.heritage_radius_m) if keyword and query.category == "attraction" \
+            else query.radius_m
+        partial = []
+        found = await self.find(location, query, query.radius_m, terms, partial)
+        widest = None
+        # The other-kinds retry below stays in the radius asked for: "biển" under hotels 25 km away is no answer.
+        for radius in (r for r in RADIUS_TIERS if r > query.radius_m and other_kinds):
+            if len(found) >= min(query.limit, MIN_RESULTS):
+                break
+            more = await self.find(location, query, radius, terms, partial, wide=True)
+            found += [p for p in more if not any(p.id == f.id or same_place(p, f) for f in found)]
+            widest = radius
+        found = drop_near_duplicates(with_distance(found, location.latitude, location.longitude, nearby_beyond=base))
+        found = ranked(found, terms)[: query.limit]
         if keyword and not found and other_kinds:
             for kind in ("restaurant", "attraction", "hotel"):
                 if kind == query.category:
@@ -463,9 +546,101 @@ class OpenDataProvider:
                     note = (f"Không có địa điểm loại “{KIND_LABELS[query.category]}” khớp “{keyword}”; "
                             f"đây là kết quả loại “{KIND_LABELS[kind]}”.")
                     return other.model_copy(update={"warnings": [note] + other.warnings})
+        alternatives = []
+        if keyword and not found and other_kinds:
+            similar = ", ".join(f"“{t}”" for t in terms[1:5])
+            warnings.append(f"Không có dữ liệu cho “{keyword}” tại {query.destination}"
+                            + (f" (đã tìm cả {similar})" if similar else "")
+                            + f" trong {km(widest or base)} quanh trung tâm. Dưới đây là gợi ý gần nhất thay thế.")
+            alternatives = await self.alternatives(location, keyword, max(base, RADIUS_TIERS[0]))
+        elif widest and any(p.nearby for p in found):
+            warnings.append(f"Ít kết quả trong {km(base)} quanh trung tâm nên đã mở rộng tới {km(widest)}; "
+                            "địa điểm ghi “lân cận” ở xa trung tâm hơn.")
         # Places found for a stated wish ("mì Quảng") are often the ones a plan leads with: give them photos too.
         found = await self.images.enrich(found) if self.images else found
-        return PlaceResult(places=found, warnings=warnings + [SOURCE_NOTE])
+        return PlaceResult(places=found, warnings=warnings + partial + [SOURCE_NOTE], alternatives=alternatives)
+
+    # Một lượt tìm trong một bán kính: từ khoá chính, các từ đồng nghĩa (song song), danh sách gần đó và danh
+    # thắng khớp tên. Nguồn phụ quá hạn chờ thì bỏ qua và ghi chú (partial), không treo cả lượt.
+    # Photon công cộng chỉ nhận khoảng 1 lượt/giây, nên mỗi lượt gọi đều tốn thời gian: không gọi từ đồng nghĩa
+    # chứa sẵn từ khoá ("bãi biển" đã ra khi tìm "biển"); bậc nới rộng (wide) chỉ tìm lại từ khoá và từ tiếng Anh.
+    async def find(self, location, query, radius, terms, partial, wide=False):
+        async def optional(coro):
+            try:
+                return await asyncio.wait_for(coro, SOURCE_TIMEOUT_S)
+            except TimeoutError:
+                if PARTIAL_NOTE not in partial:
+                    partial.append(PARTIAL_NOTE)
+                return None
+            except AgentError:
+                return None
+
+        found, _, _ = await asyncio.wait_for(
+            self.geo.discover(location, query.category, radius, query.keyword), SOURCE_TIMEOUT_S)
+        keyword = query.keyword.strip()
+        if keyword:
+            # Photon also returns loose fuzzy hits ("chùa" → "Phan Bội Châu"): keep only places whose
+            # name contains the keyword (accents aside; keyword_filter checks accents below).
+            found = [p for p in found if keyword_matches(p, keyword) or loosely_named(p, keyword)]
+            english = KEYWORD_ENGLISH.get(" ".join(words(keyword)))
+            synonyms = [t for t in dict.fromkeys([*terms[1:], *([english] if english else [])])
+                        if words(keyword) != words(t)[-len(words(keyword)):] and (not wide or t.isascii())]
+
+            def matches(place, term):  # English names are matched loosely; other synonyms with their accents
+                return keyword_matches(place, term) or (term.isascii() and loosely_named(place, term))
+
+            # OSM names are often English ("Vegetarian restaurant") or use another word ("Bãi biển" for "biển").
+            hits = await asyncio.gather(*(optional(self.geo.discover(location, query.category, radius, t))
+                                          for t in synonyms))
+            for term, hit in zip(synonyms, hits):
+                found += [p for p in (hit[0] if hit else []) if matches(p, term)]
+            # Photon's keyword search returns few, fuzzy hits; also match the keyword against the
+            # nearby list (and historic sites for sights) by name or type, accents included.
+            extra = []
+            lists = [] if wide else [(query.category, radius)] + (
+                [("heritage", max(radius, self.heritage_radius_m))] if query.category == "attraction" else [])
+            for got in await asyncio.gather(*(optional(self.geo.discover(location, c, r)) for c, r in lists)):
+                nearby = got[0] if got else []
+                extra += [p for p in nearby if any(keyword_matches(p, t) for t in terms)]
+            if query.category == "attraction" and not wide:
+                # A keyword usually names one landmark, and landmarks often lie outside the
+                # default 3 km (Ngũ Hành Sơn ~8 km, Tràng An ~6 km from the centre).
+                wide = max(radius, self.heritage_radius_m)
+                landmarks, named = await asyncio.gather(
+                    self.landmarks(location, wide, keyword),
+                    optional(self.geo.discover(location, "landmark", wide, keyword)))
+                named = [p for p in (named[0] if named else []) if loosely_named(p, keyword) and sight_like(p)]
+                # The site itself before its gate building or a namesake park (distance order kept).
+                landmarks = (landmarks or []) + sorted(named, key=attraction_rank)
+                ids = set()
+                landmarks = [p for p in landmarks if p.id not in ids and not ids.add(p.id)]
+                found = landmarks + [p for p in found if p.id not in ids]
+            seen = set()
+            found = [p for p in found + extra if p.id not in seen and not seen.add(p.id)]
+            found = keyword_filter(found, query.keyword)
+        return unique_plausible(found)
+
+    # Không có kết quả cho từ khoá: tối thiểu ALTERNATIVES gợi ý gần nhất cùng nhóm, mỗi gợi ý ghi lý do và
+    # khoảng cách. Không có biển thì cảnh sông nước (sông, hồ, đầm phá, điểm ngắm cảnh) trước, rồi điểm tham quan.
+    async def alternatives(self, location, keyword, radius):
+        kinds = ([("water", "cảnh sông nước gần nhất")] if key(keyword) in WATER_WORDS else []) + [
+            ("attraction", "điểm tham quan gần trung tâm"), ("heritage", "di tích gần đó")]
+        out = []
+        for kind, why in kinds:
+            if len(out) >= ALTERNATIVES:
+                break
+            try:
+                found, _, _ = await asyncio.wait_for(self.geo.discover(location, kind, radius), SOURCE_TIMEOUT_S)
+            except (AgentError, TimeoutError):
+                continue
+            found = with_distance(unique_plausible(found), location.latitude, location.longitude)
+            for place in nearest_first(found):
+                if len(out) >= ALTERNATIVES + 3:
+                    break
+                if not any(place.id == o.id or same_place(place, o) for o in out):
+                    out.append(place.model_copy(update={
+                        "rank_note": f"{why} thay cho “{keyword}”, cách trung tâm {km(place.distance_m)}"}))
+        return out
 
     # Dự báo thời tiết cho từng ngày của chuyến đi: Open-Meteo; lỗi thì MET Norway; ngày quá xa thì thời
     # tiết cùng kỳ các năm trước (chỉ để tham khảo).

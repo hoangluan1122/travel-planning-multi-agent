@@ -285,7 +285,7 @@ async def test_heritage_sites_come_from_a_wider_radius_named_first_and_deduped()
     result = await OpenDataProvider(images=False, geo=geo, heritage=2, heritage_radius_m=15000).search(trip())
     assert ("heritage", 15000, "") in geo.discovered
     ids = [p.id for p in result.places]
-    assert ids[-2:] == ["t1", "t2"]  # "Lăng ..." before the unnamed-looking site
+    assert ids.index("t1") < ids.index("t2")  # "Lăng ..." before the unnamed-looking site
     assert "dup" not in ids  # same name as an attraction already picked
 
 

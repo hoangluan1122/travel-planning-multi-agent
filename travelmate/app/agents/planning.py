@@ -51,6 +51,7 @@ from app.core.models import (
 )
 from app.tools.places.place_media import plain
 from app.tools.places.same_place import same_place
+from app.tools.places.search_quality import km
 
 logger = logging.getLogger(__name__)
 
@@ -234,19 +235,39 @@ def unmet_interests(interests, found_keywords, empty_keywords):
     return out
 
 
-def unmet_report(destination, unmet, draft, places):
-    """A failed check and a plain note per unmet interest; the note names what the plan does instead."""
+def unmet_report(destination, unmet, draft, places, alternatives=None):
+    """A failed check and a plain note per unmet interest; the note names at least 5 places to go instead.
+
+    alternatives: keyword -> places the search suggested (nearest water for "biển"…), each with its reason;
+    then the plan's own sights, then the rest of the pool. Every suggestion says why and how far.
+    """
     by_id = {p.id: p for p in places}
-    instead = list(dict.fromkeys(by_id[a.place_id].name for d in draft.days for a in d.activities
-                                 if a.place_id in by_id and not is_meal(by_id[a.place_id])))[:3]
+    scheduled = [by_id[a.place_id] for d in draft.days for a in d.activities
+                 if a.place_id in by_id and not is_meal(by_id[a.place_id])]
+    sights = [p for p in places if not is_meal(p) and "cafe" not in p.types]
+
+    def why(place, default):  # the search's own reason ("cảnh sông nước gần nhất, cách trung tâm 0,9 km")
+        if place.rank_note and " thay cho " in place.rank_note:
+            return re.sub(r" thay cho “[^”]*”", "", place.rank_note)
+        default = "lân cận" if place.nearby else default
+        return default + (f", cách trung tâm {km(place.distance_m)}" if place.distance_m is not None else "")
+
     checks, notes = [], []
     for part, keyword in unmet:
+        picks, names = [], set()
+        for group, default in [((alternatives or {}).get(keyword, []), "gần nhất"), (scheduled, "đã có trong lịch"),
+                               (sights, "điểm tham quan trong danh sách")]:
+            for place in group:
+                if len(picks) < 5 and place.name not in names:
+                    names.add(place.name)
+                    picks.append(f"{place.name} ({why(place, default)})")
+        instead = picks
         checks.append(CheckResult(
             id=f"wish:{plain(part)}"[:80], label=f"Có địa điểm cho sở thích “{part}”"[:200], passed=False, misses=1,
             detail=f"Chưa đáp ứng sở thích “{part}”: {destination} không có địa điểm phù hợp trong dữ liệu "
                    f"(đã tìm “{keyword}”, không có kết quả)."[:500]))
         notes.append(f"{destination} không có địa điểm cho “{part}” trong dữ liệu nên lịch này chưa xếp "
-                     f"{part.lower()}" + (f"; gợi ý thay thế: {', '.join(instead)}." if instead else "."))
+                     f"{part.lower()}" + (f"; gợi ý thay thế: {'; '.join(instead)}." if instead else "."))
     return checks, notes
 
 
@@ -285,8 +306,13 @@ class PlanningOrchestrator:
                 result = await self.search_agent.run(query, context, self.timeout)
             except (AgentError, TimeoutError):
                 return task, None, Observation(subtask_id=task.id, outcome="failed")
-            outcome = "ok" if result.places else "no_results"
-            return task, result, Observation(subtask_id=task.id, outcome=outcome, count=len(result.places))
+            # Only places within the search radius answer a wish; "lân cận" ones (found after widening) are
+            # suggested instead, never scheduled as if they were in town.
+            near = [p for p in result.places if not p.nearby]
+            alternatives = [p for p in result.places if p.nearby] + result.alternatives
+            result = result.model_copy(update={"places": near, "alternatives": alternatives})
+            outcome = "ok" if near else "no_results"
+            return task, result, Observation(subtask_id=task.id, outcome=outcome, count=len(near))
 
         return await asyncio.gather(*(one(t) for t in tasks))
 
@@ -316,7 +342,7 @@ class PlanningOrchestrator:
             raise
         # Bước 2: chờ kế hoạch (của LLM hoặc mặc định).
         plan, planner_kind = await plan_task
-        rounds, empty = [], []
+        rounds, empty, suggested = [], [], {}
 
         def signature(task):
             # A revised plan may reuse an id with a new keyword, so track what was searched.
@@ -342,6 +368,8 @@ class PlanningOrchestrator:
                 executed.add(signature(task))
                 if obs.outcome == "no_results":
                     empty.append(task.inputs.keyword.strip())
+                    if result is not None:
+                        suggested.setdefault(task.inputs.keyword.strip(), named(result.alternatives))
                 if result is not None and result.places:
                     found[signature(task)] = (task, result)
             rounds.append(PlanRound(round=round_no + 1, plan=plan, observations=observations))
@@ -392,7 +420,7 @@ class PlanningOrchestrator:
         budget = await run("budget", BudgetInput(trip=trip, draft=draft, places=ranked))
         response = plan_response(context, self.mode, draft, ranked, weather, budget, preferences, places.stays)
         unmet, unmet_notes = unmet_report(trip.destination, unmet_interests(trip.interests, keywords, empty),
-                                          response.draft, ranked.places)
+                                          response.draft, ranked.places, suggested)
         report = checks_of_delivered(report, review_draft(response.draft, ranked, weather, wishes), unmet)
         warnings = [*unmet_notes, *response.warnings]
         if report.scheduled_by == "rules":

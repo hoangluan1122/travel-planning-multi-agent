@@ -133,6 +133,11 @@ class Place(Model):
     price_range: PriceRange | None = None
     maps_url: str | None = Field(default=None, max_length=2000)
     ticket: TicketInfo | None = None
+    # Khoảng cách tới trung tâm điểm đến; nearby: ngoài bán kính tìm gốc (đã nới rộng vì ít kết quả).
+    distance_m: int | None = Field(default=None, ge=0)
+    nearby: bool = False
+    # Vì sao địa điểm đứng ở vị trí này, hoặc vì sao được gợi ý thay thế (tiếng Việt, cho người dùng đọc).
+    rank_note: str | None = Field(default=None, max_length=300)
 
 
 # Kết quả tìm địa điểm: danh sách địa điểm, cảnh báo cho người dùng và nơi ở.
@@ -141,6 +146,8 @@ class PlaceResult(Model):
     warnings: list[str] = Field(default_factory=list)
     # Accommodation candidates; shown with the plan, never scheduled as activities.
     stays: list[Place] = Field(default_factory=list)
+    # Khi không có kết quả cho từ khoá: địa điểm gần nhất cùng nhóm (rank_note ghi lý do), không thay cho kết quả.
+    alternatives: list[Place] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
     def unique_places(self):

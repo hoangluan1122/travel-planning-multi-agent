@@ -413,12 +413,15 @@
       <div class="tm-quick-chips"><span>Thử nhanh:</span>${['Hà Nội','Huế','Đà Nẵng','Hội An','Đà Lạt','Nha Trang','Phú Quốc'].map(c=>`<button type="button" data-dest="${c}">${c}</button>`).join('')}</div>
       <div id="search-status" role="status" class="api-meta"></div><div id="search-warnings"></div><div id="api-results" class="api-grid"></div>`);
     const form=main.querySelector('form'),button=form.querySelector('button'),status=main.querySelector('#search-status'),results=main.querySelector('#api-results'),notes=main.querySelector('#search-warnings');
-    const card=p=>`<article class="api-card">${photo(p)}<h3><a href="?view=place&id=${encodeURIComponent(p.id)}">${esc(p.name)}</a></h3>${stars(p)}${kind(p)?`<p class="api-meta">${esc(kind(p))}</p>`:''}${openBadge(p)}<p>${esc(p.address||'')}</p><p>${esc(price(p))}</p><p>${mapLink(p)}</p><p class="api-meta">Nguồn: ${esc(p.attribution||p.source)}</p></article>`;
+    const card=p=>`<article class="api-card">${photo(p)}<h3><a href="?view=place&id=${encodeURIComponent(p.id)}">${esc(p.name)}</a></h3>${stars(p)}${kind(p)?`<p class="api-meta">${esc(kind(p))}</p>`:''}${openBadge(p)}${p.nearby?'<p><span class="tm-nearby">Lân cận</span></p>':''}${p.rank_note?`<p class="api-meta tm-why">${esc(p.rank_note)}</p>`:''}<p>${esc(p.address||'')}</p><p>${esc(price(p))}</p><p>${mapLink(p)}</p><p class="api-meta">Nguồn: ${esc(p.attribution||p.source)}</p></article>`;
     const draw=(query,data)=>{
       status.textContent=data.places.length?`Tìm thấy ${data.places.length} địa điểm ở ${query.destination}.`:'Tìm thấy 0 địa điểm.';
       notes.innerHTML=warnings(data.warnings||[]);
       results.innerHTML=data.places.map(card).join('');
-      if(!data.places.length)notes.innerHTML+=emptyState('<svg class="tm-i" aria-hidden="true"><use href="#i-search"></use></svg>','Chưa thấy địa điểm phù hợp.','Thử bỏ từ khóa, đổi loại địa điểm hoặc viết tên thành phố đầy đủ.');
+      // Không có kết quả cho từ khoá: gợi ý gần nhất thay thế, mỗi thẻ ghi lý do và khoảng cách.
+      const alts=data.alternatives||[];
+      if(alts.length)notes.innerHTML+=`<h2 class="tm-alt-title">Gợi ý thay thế</h2><div class="api-grid">${alts.map(card).join('')}</div>`;
+      else if(!data.places.length)notes.innerHTML+=emptyState('<svg class="tm-i" aria-hidden="true"><use href="#i-search"></use></svg>','Chưa thấy địa điểm phù hợp.','Thử bỏ từ khóa, đổi loại địa điểm hoặc viết tên thành phố đầy đủ.');
       else notes.innerHTML+=`<p class="tm-next">Thấy ưng ý? ${link('create&destination='+encodeURIComponent(query.destination),`Lên lịch đi ${esc(query.destination)} →`,'')}</p>`;
     };
     const search=async()=>{
