@@ -204,3 +204,16 @@ async def test_a_hanging_planner_times_out_and_falls_back():
     orch.timeout = 0.2
     result = await orch.plan(TripRequest(**payload()))
     assert result.planning.planner == "default" and result.draft.days
+
+
+@pytest.mark.asyncio
+async def test_without_the_planner_each_interest_is_still_searched_and_scheduled():
+    # Gemini down on a beach trip: the default plan used to drop "biển", so the schedule had no beach.
+    beach = place("b1", "Bãi biển Mỹ Khê", types=("beach",))
+    provider = Provider({"biển": [beach]})
+    trip = TripRequest(**payload(), interests=["biển", "đồ chay", "biển"])
+    result = await orchestrator(provider, ScriptedPlanner([], fail=True)).plan(trip)
+    assert provider.queries == [("attraction", "biển"), ("restaurant", "đồ chay")]
+    assert "b1" in {a.place_id for d in result.draft.days for a in d.activities}
+    wish = next(c for c in result.self_check.rounds[-1].checks if c.id == "wish:bien")
+    assert wish.passed and "Mỹ Khê" in wish.detail

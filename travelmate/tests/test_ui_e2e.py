@@ -86,8 +86,27 @@ def test_member_and_admin_flows(server, browser):
     page.wait_for_url("**view=home**")
     sign_up(page, server, *MEMBER, "Thành viên UI")
 
-    # Create a trip: saved to the account automatically.
+    # Create a trip: saved to the account automatically. No interest is ticked for the user (the first
+    # one, "Biển & thiên nhiên", made Huế plans search for a beach).
     page.goto(f"{server}?view=create")
+    page.wait_for_selector("[data-form=create] [name=interests]")
+    assert page.locator("[data-form=create] [name=interests]:checked").count() == 0
+
+    # A targeted search that found nothing is not shown with its keyword, only counted as skipped.
+    def with_empty_search(route):
+        response = route.fetch()
+        job = response.json()
+        if job.get("result"):  # this test server plans without a trace: give it one round of searches
+            job["result"]["planning"] = {"planner": "default", "rounds": [{"round": 1, "plan": {"subtasks": [
+                {"id": "search-0", "agent": "place_search", "goal": "Tìm quán ăn",
+                 "inputs": {"category": "restaurant", "keyword": "bún bò"}},
+                {"id": "search-1", "agent": "place_search", "goal": "Tìm bãi biển",
+                 "inputs": {"category": "attraction", "keyword": "biển"}},
+            ]}, "observations": [{"subtask_id": "search-0", "outcome": "ok", "count": 4},
+                                 {"subtask_id": "search-1", "outcome": "no_results", "count": 0}]}]}
+        route.fulfill(response=response, json=job)
+
+    page.route("**/api/v1/plans/jobs/*", with_empty_search)
     start = date.today() + timedelta(days=3)
     page.fill("[data-form=create] [name=destination]", "Huế")
     page.fill("[data-form=create] [name=start]", start.isoformat())
@@ -98,6 +117,9 @@ def test_member_and_admin_flows(server, browser):
     page.wait_for_url("**view=plan**")
     page.wait_for_selector("#tm-plan-account .tm-badge")
     assert "Đã lưu vào tài khoản" in page.inner_text("#tm-plan-account")
+    page.unroute("**/api/v1/plans/jobs/*")
+    trace = page.text_content(".tm-plan-side")  # the trace sits in a closed <details>
+    assert "“bún bò”" in trace and "1 lượt tìm không tìm thấy, đã bỏ qua." in trace and "“biển”" not in trace
 
     # Place page from the day view: favourite and review.
     request_id = page.evaluate("JSON.parse(sessionStorage.getItem('tm-plans'))[0].result.request_id")
@@ -254,7 +276,6 @@ def test_company_pages_and_contact_inbox(server, browser):
     context.close()
 
 
-
 def test_sound_switch_starts_off_and_is_remembered(server, browser):
     """Click sounds (sound.js) are off until the visitor turns them on in the footer; the choice is kept."""
     errors = []
@@ -272,3 +293,49 @@ def test_sound_switch_starts_off_and_is_remembered(server, browser):
     assert page.locator("#tm-sound-toggle").get_attribute("aria-pressed") == "true"
     context.close()
     assert not errors, errors
+
+
+def test_destination_box_suggests_places_without_accents(server, browser):
+    errors = []
+    context = browser.new_context()
+    page = context.new_page()
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+
+    # Home page: typing "da lat" offers "Đà Lạt"; the keyboard picks it without submitting the form.
+    page.goto(f"{server}?view=home")
+    box = page.locator("input[name=destination]").first
+    box.click()
+    box.type("da lat")
+    page.wait_for_selector(".tm-suggest li[role=option]")
+    assert "Đà Lạt" in page.locator(".tm-suggest li[role=option]").all_inner_texts()
+    assert box.get_attribute("aria-expanded") == "true"
+    box.press("ArrowDown")
+    box.press("Enter")
+    assert box.input_value() == "Đà Lạt" and "view=home" in page.url
+    assert box.get_attribute("aria-expanded") == "false"
+
+    # Create page: the mouse picks; nonsense gets a short note instead of an empty box.
+    page.goto(f"{server}?view=create")
+    box = page.locator("[data-form=create] [name=destination]")
+    box.click()
+    box.type("hue")
+    page.locator(".tm-suggest li[role=option]", has_text="Huế").first.click()
+    assert box.input_value() == "Huế"
+    box.fill("")
+    box.type("qqzz")
+    page.wait_for_selector(".tm-suggest-note")
+    assert "Không có gợi ý phù hợp" in page.inner_text(".tm-suggest-note")
+    box.press("Escape")
+    assert page.locator(".tm-suggest").first.is_hidden()
+
+    # The list cannot load: a short note, and the box still takes free text.
+    other = context.new_page()
+    other.route("**/api/v1/destinations", lambda route: route.fulfill(status=503, body="{}"))
+    other.goto(f"{server}?view=create")
+    box = other.locator("[data-form=create] [name=destination]")
+    box.click()
+    box.type("da")
+    other.wait_for_selector("text=Không tải được gợi ý")
+    assert box.input_value() == "da"
+    assert not errors, errors
+    context.close()

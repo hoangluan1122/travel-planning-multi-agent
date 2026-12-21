@@ -10,6 +10,9 @@ candidates, no rain in the forecast...), so the agent is never asked the impossi
 # Metacognition: lịch tự kiểm tra trước khi trả lời. Mỗi hàm check_* chấm một tiêu chí và trả về đạt/không
 # đạt kèm giải thích; lỗi được gửi lại cho LLM để sửa.
 
+import re
+import unicodedata
+
 from app.core.models import CheckResult
 from app.tools.places.place_media import plain
 from app.tools.prices.ticket_prices import fame_rank
@@ -19,6 +22,8 @@ OUTDOOR_TYPES = {"park", "viewpoint", "beach", "peak", "nature_reserve", "zoo", 
                  "cave_entrance", "campground", "amusement_park"}
 RAIN_CODES = set(range(51, 68)) | set(range(80, 83)) | set(range(95, 100))
 LUNCH_FROM, LUNCH_TO = 10 * 60 + 30, 14 * 60 + 30
+DINNER_FROM, DINNER_TO = 17 * 60 + 30, 20 * 60 + 30
+BREAKFAST_FROM, BREAKFAST_TO = 6 * 60 + 30, 9 * 60 + 30
 MAX_OUTDOOR_ON_RAINY_DAY = 1
 MAX_MEALS_PER_DAY = 3
 MIN_MINUTES_BETWEEN_MEALS = 3 * 60
@@ -27,6 +32,17 @@ MIN_MINUTES_BETWEEN_MEALS = 3 * 60
 # Đổi số phút trong ngày thành 'HH:MM' (540 -> '09:00').
 def hhmm(minute):
     return f"{minute // 60:02d}:{minute % 60:02d}"
+
+
+# Các từ của một chuỗi, viết thường, giữ dấu.
+def words(text):
+    return re.findall(r"\w+", unicodedata.normalize("NFC", text.casefold()))
+
+
+# Tên chứa đúng các từ của từ khoá, cùng dấu: "biển" khớp "Bãi biển Mỹ Khê", không khớp "Biên Hòa".
+def named(name, keyword):
+    wanted, have = words(keyword), words(name)
+    return bool(wanted) and any(have[i:i + len(wanted)] == wanted for i in range(len(have)))
 
 
 # Mỗi mong muốn có địa điểm phù hợp thì phải có ít nhất một nơi trong lịch.
@@ -39,7 +55,7 @@ def check_wishes(draft, places, wishes):
             continue
         word = plain(keyword)
         hit = [places[i].name for i in scheduled
-               if i in places and (i in candidate_ids or (word and word in plain(places[i].name)))]
+               if i in places and (i in candidate_ids or named(places[i].name, keyword))]
         results.append(CheckResult(
             id=f"wish:{word}",
             label=f"Có địa điểm cho mong muốn {label}",
@@ -64,10 +80,43 @@ def check_meals(draft, places):
                    for a in acts if a.place_id in places):
             missing.append(day.date.isoformat())
     return [CheckResult(
-        id="meals", label="Mỗi ngày có bữa trưa", passed=not missing,
+        id="meals", label="Mỗi ngày có bữa trưa", passed=not missing, misses=len(missing),
         detail="Ngày nào kéo qua trưa cũng có quán ăn trong khung 10:30–14:30." if not missing else
         f"Thiếu quán ăn trong khung 10:30–14:30 các ngày: {', '.join(missing)}.",
     )]
+
+
+# Ngày đi chơi trọn ngày (kéo qua trưa) phải có bữa sáng và bữa tối ở quán ăn; quán cà phê không tính là bữa.
+def check_meal_window(draft, places, check_id, label, meal, earliest, latest, min_places):
+    """A full day (one that spans lunch) has a meal place starting between earliest and latest.
+
+    min_places: meal places needed before the rule applies (a day cannot eat twice at one place).
+    """
+    if sum(bool(MEAL_TYPES & set(p.types)) for p in places.values()) < min_places:
+        return []
+    missing = []
+    for day in draft.days:
+        acts = day.activities
+        if not acts or min(a.start_minute for a in acts) > 12 * 60 or max(a.end_minute for a in acts) < 13 * 60:
+            continue  # not a full day
+        if not any(MEAL_TYPES & set(places[a.place_id].types) and earliest <= a.start_minute <= latest
+                   for a in acts if a.place_id in places):
+            missing.append(day.date.isoformat())
+    window = f"{hhmm(earliest)}–{hhmm(latest)}"
+    return [CheckResult(
+        id=check_id, label=label, passed=not missing, misses=len(missing),
+        detail=f"Ngày đi trọn ngày nào cũng có {meal} ở quán ăn trong khung {window}." if not missing else
+        f"Thiếu {meal} ở quán ăn ({window}) các ngày: {', '.join(missing)}. Quán cà phê không thay bữa ăn.",
+    )]
+
+
+def check_dinner(draft, places):
+    return check_meal_window(draft, places, "dinner", "Mỗi ngày có bữa tối", "bữa tối", DINNER_FROM, DINNER_TO, 2)
+
+
+def check_breakfast(draft, places):
+    return check_meal_window(draft, places, "breakfast", "Mỗi ngày có bữa sáng", "bữa sáng",
+                             BREAKFAST_FROM, BREAKFAST_TO, 3)
 
 
 # Không ăn liên tục: tối đa 3 bữa một ngày, mỗi bữa cách nhau 3 giờ.
@@ -155,25 +204,38 @@ def check_rain(draft, places, weather):
 
 # Không lặp một địa điểm qua nhiều ngày khi còn nơi cùng loại chưa dùng.
 def check_repeats(draft, places):
-    """A place is not repeated across days while unused places of the same kind remain."""
-    days_of = {}
-    for day in draft.days:
-        for a in day.activities:
-            days_of.setdefault(a.place_id, set()).add(day.date)
-    used = set(days_of)
-    repeated = []
-    for place_id, dates in days_of.items():
-        if len(dates) < 2 or place_id not in places:
-            continue
-        kind = (places[place_id].types or ["?"])[0]
-        if any(pid not in used and (p.types or ["?"])[0] == kind for pid, p in places.items()):
-            repeated.append(places[place_id].name)
+    """No place twice while unused places of the same kind remain.
+
+    A restaurant or cafe counts every visit on the trip (eating at one place three times in three
+    days is a repeat); a sight counts the days it is on. A repeat with nothing else of its kind
+    left passes, and the detail says why.
+    """
     if len(draft.days) < 2:
         return []
+
+    def kind(place):
+        types = set(place.types)
+        return "meal" if MEAL_TYPES & types else "cafe" if "cafe" in types else (place.types or ["?"])[0]
+
+    visits, days_of = {}, {}
+    for day in draft.days:
+        for a in day.activities:
+            visits[a.place_id] = visits.get(a.place_id, 0) + 1
+            days_of.setdefault(a.place_id, set()).add(day.date)
+    repeated, forced = [], []
+    for place_id, count in visits.items():
+        if place_id not in places:
+            continue
+        group = kind(places[place_id])
+        if (count if group in ("meal", "cafe") else len(days_of[place_id])) < 2:
+            continue
+        spare = any(pid not in visits and kind(p) == group for pid, p in places.items())
+        (repeated if spare else forced).append(f"{places[place_id].name} ({count} lần)")
+    why = f" Lặp vì không còn chỗ cùng loại khác trong danh sách: {', '.join(forced)}." if forced else ""
     return [CheckResult(
-        id="repeats", label="Không lặp địa điểm khi còn lựa chọn khác", passed=not repeated,
-        detail="Không có địa điểm nào bị lặp không cần thiết." if not repeated else
-        f"Lặp lại trong nhiều ngày dù còn chỗ cùng loại chưa dùng: {', '.join(repeated)}.",
+        id="repeats", label="Không lặp địa điểm khi còn lựa chọn khác", passed=not repeated, misses=len(repeated),
+        detail=(("Không có địa điểm nào bị lặp không cần thiết." if not repeated else
+                f"Lặp lại dù còn chỗ cùng loại chưa dùng: {', '.join(repeated)}.") + why)[:500],
     )]
 
 
@@ -182,7 +244,7 @@ def review_draft(draft, ranked, weather, wishes=()):
     """Run every check. wishes: (label, keyword, candidate place ids) per stated wish."""
     places = {p.id: p for p in ranked.places}
     return (check_wishes(draft, places, wishes) + check_famous(draft, places) + check_meals(draft, places)
-            + check_meal_pacing(draft, places) + check_rain(draft, places, weather) + check_repeats(draft, places))
+            + check_dinner(draft, places) + check_breakfast(draft, places) + check_meal_pacing(draft, places) + check_rain(draft, places, weather) + check_repeats(draft, places))
 
 
 # Chuyển các tiêu chí không đạt thành góp ý gửi cho LLM.
@@ -198,6 +260,10 @@ def feedback_from(checks):
 
 
 def draft_score(checks):
-    """Lower is better: unmet stated wishes first (what the user asked for), then other failures."""
+    """Lower is better: unmet stated wishes first (what the user asked for), then how much failed.
+
+    A failed check weighs as many days as it names (a missing lunch on three days is worse than on one),
+    so the draft with fewer problems always wins, not the one with fewer failed rules.
+    """
     wishes = sum(not c.passed for c in checks if c.id.startswith("wish:"))
-    return wishes, sum(not c.passed for c in checks)
+    return wishes, sum(max(c.misses, 1) for c in checks if not c.passed)

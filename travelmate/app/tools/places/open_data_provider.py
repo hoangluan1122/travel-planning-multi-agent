@@ -25,6 +25,7 @@ from app.core.base import AgentError, UserError
 from app.core.models import Context, PlaceResult, WeatherDay, WeatherResult
 from app.tools.places.destination_names import cleaned, closest
 from app.tools.places.geo_places import GeoPlaceService, LocalityChoiceRequired
+from app.tools.places.osm_places import display_name
 from app.tools.places.place_media import WikipediaImages, plain
 from app.tools.places.vietnam_regions import load_catalog
 from app.tools.prices.ticket_prices import apply_tickets
@@ -165,7 +166,7 @@ class OpenDataProvider:
     """Implements search(trip), forecast(trip) and search_places(query) like the other providers."""
 
     def __init__(
-        self, geo=None, weather=None, radius_m=5000, attractions=12, meals=5, cafes=2, max_parks=2,
+        self, geo=None, weather=None, radius_m=5000, attractions=12, meals=12, cafes=4, max_parks=2,
         heritage_radius_m=15000, heritage=8, stays=5, images=None, history=None, backup_weather=None,
         contact="",
     ):
@@ -317,6 +318,7 @@ class OpenDataProvider:
             places.extend(await self.heritage_sites(location, places, landmarks))
         finally:
             stays = await stays_task
+        places = await self.with_vietnamese_names(places)
         if self.images:  # one pass for both: photos load concurrently within one time budget
             enriched = await self.images.enrich(places + stays)
             places, stays = enriched[:len(places)], enriched[len(places):]
@@ -330,6 +332,24 @@ class OpenDataProvider:
         result = PlaceResult(places=places, warnings=warnings + [SOURCE_NOTE], stays=stays)
         landmarks_ok = landmarks is None or (landmarks.done() and landmarks.result() is not None)
         return result, bool(places) and not failures and landmarks_ok
+
+    # Photon chỉ trả tên mặc định (tiếng Anh, hoặc tiếng Việt thiếu dấu như "Hùng Vuong inn"); OSM có name:vi thì
+    # dùng tên đó. Không có thì giữ nguyên, không đoán dấu.
+    async def with_vietnamese_names(self, places):
+        """Places from OSM get its name:vi when it has one and differs; never invented."""
+        osm_ids = [p.id for p in places if p.id.startswith("osm:")]
+        lookup = getattr(self.geo, "vietnamese_names", None)
+        if not osm_ids or lookup is None:
+            return places
+        try:
+            names = await lookup(osm_ids)
+        except Exception:  # optional: Overpass is often busy; the names just stay as they were
+            return places
+        def better(place, vi):  # an English/unaccented name, or the same words with their accents
+            return vi != place.name and (place.name.isascii() or plain(vi) == plain(place.name))
+
+        return [p.model_copy(update={"name": display_name(names[p.id])}) if p.id in names and better(p, names[p.id])
+                else p for p in places]
 
     # Nơi ở gần đó: chỉ tên và vị trí, không có giá phòng.
     async def stays(self, location):

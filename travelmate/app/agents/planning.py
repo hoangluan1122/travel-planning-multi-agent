@@ -21,6 +21,7 @@ import logging
 
 from pydantic import ValidationError
 
+from app.agents.day_route import fill_gaps, shorten_routes
 from app.agents.orchestrator import checked_places, checked_weather, plan_response, validate_draft
 from app.agents.plan_jobs import report as report_stage
 from app.agents.rule_scheduler import rule_draft
@@ -42,9 +43,11 @@ from app.core.models import (
     RecommendationInput,
     SelfCheckReport,
     SelfCheckRound,
+    SubTaskInputs,
     TravelPlan,
     TravelSubTask,
 )
+from app.tools.places.same_place import same_place
 
 logger = logging.getLogger(__name__)
 
@@ -146,13 +149,32 @@ class PlanningAgent:
 
 
 # Kế hoạch cố định không cần LLM: chỉ 5 bước chính. Dùng khi LLM lỗi.
+# Sở thích về món ăn thì tìm quán ăn, còn lại tìm điểm tham quan ("biển", "chùa", "bảo tàng").
+FOOD_WORDS = {"chay", "hải", "sản", "ẩm", "thực", "món", "phở", "bún", "bánh", "lẩu", "nướng", "đặc", "ăn",
+              "vegetarian", "vegan", "seafood", "food"}
+
+
+def interest_category(interest):
+    return "restaurant" if FOOD_WORDS & set(interest.casefold().split()) else "attraction"
+
+
 def default_plan(trip, previous=None, observations=()):
-    """Deterministic plan (no LLM): the core steps only."""
+    """Deterministic plan (no LLM): the core steps, plus one targeted search per stated interest.
+
+    Without the searches a trip asking for "biển" got only the broad search's museums when the
+    Planning Agent was down, and the schedule never checked the wish.
+    """
+    searches = [
+        TravelSubTask(id=f"search-{i}", agent="place_search", goal=f"Tìm địa điểm cho sở thích “{interest}”",
+                      inputs=SubTaskInputs(category=interest_category(interest), keyword=interest[:60]))
+        for i, interest in enumerate(dict.fromkeys(trip.interests)) if i < MAX_TARGETED_SEARCHES
+    ]
     return TravelPlan(subtasks=[
+        *searches,
         TravelSubTask(id="places", agent="places", goal="Tìm điểm tham quan, quán ăn và nơi ở quanh điểm đến"),
         TravelSubTask(id="weather", agent="weather", goal="Lấy dự báo thời tiết cho các ngày đi"),
         TravelSubTask(id="rank", agent="recommendation", goal="Xếp hạng ứng viên theo sở thích",
-                      depends_on=["places"]),
+                      depends_on=["places", *(t.id for t in searches)]),
         TravelSubTask(id="schedule", agent="itinerary", goal="Xếp lịch từng ngày", depends_on=["rank", "weather"]),
         TravelSubTask(id="cost", agent="budget", goal="Tính chi phí đã biết và ước tính", depends_on=["schedule"]),
     ])
@@ -172,6 +194,18 @@ class PlaceQueryAgent(BaseAgent[PlaceSearchRequest, PlaceResult]):
 
 
 # Chạy kế hoạch bằng các agent trong registry.
+# Bản lịch được chấm phải là bản trả cho người dùng: sắp tuyến, chèn thời gian đi, lấp khoảng trống trước khi chấm.
+def shaped(draft, ranked, weather):
+    return shorten_routes(fill_gaps(shorten_routes(draft, ranked.places), ranked.places, weather), ranked.places)
+
+
+# Tiêu chí hiển thị là của bản lịch giao cho người dùng; nếu bước cuối còn đổi lịch thì chấm lại bản đó.
+def checks_of_delivered(report, checks):
+    """The chosen round's checks and final_passed describe the draft actually returned."""
+    rounds = [r.model_copy(update={"checks": checks}) if r.round == report.chosen_round else r for r in report.rounds]
+    return report.model_copy(update={"rounds": rounds, "final_passed": all(c.passed for c in checks)})
+
+
 class PlanningOrchestrator:
     """Runs a TravelPlan with the registry agents; re-plans when targeted searches come up empty."""
 
@@ -297,8 +331,10 @@ class PlanningOrchestrator:
         report_stage("ranking")
         ranked = await run("recommendation", RecommendationInput(places=candidates, preferences=preferences))
         # Mong muốn cụ thể của người dùng; bước tự kiểm tra xem lịch đã đáp ứng chưa.
+        # Gộp trùng có thể giữ bản ghi khác (giàu dữ liệu hơn) của cùng một bãi biển: tính cả bản đó là đạt.
         wishes = [
-            (f"“{task.inputs.keyword.strip()}”", task.inputs.keyword.strip(), {p.id for p in result.places})
+            (f"“{task.inputs.keyword.strip()}”", task.inputs.keyword.strip(),
+             {p.id for p in ranked.places if any(p.id == r.id or same_place(p, r) for r in result.places)})
             for task, result in found.values()
         ]
         # Bước 6: xếp lịch + tự kiểm tra + sửa.
@@ -307,6 +343,7 @@ class PlanningOrchestrator:
         report_stage("budget")
         budget = await run("budget", BudgetInput(trip=trip, draft=draft, places=ranked))
         response = plan_response(context, self.mode, draft, ranked, weather, budget, preferences, places.stays)
+        report = checks_of_delivered(report, review_draft(response.draft, ranked, weather, wishes))
         warnings = response.warnings
         if report.scheduled_by == "rules":
             warnings = [RULE_FALLBACK_WARNING, *warnings]
@@ -337,6 +374,7 @@ class PlanningOrchestrator:
                     trip=trip, places=ranked, weather=weather, preferences=preferences, feedback=feedback,
                 ))
                 validate_draft(trip, draft, ranked)
+                draft = shaped(draft, ranked, weather)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -349,6 +387,7 @@ class PlanningOrchestrator:
                     # LLM lỗi ngay ở lần đầu: xếp lịch theo luật và báo rõ cho người dùng.
                     draft = rule_draft(trip, ranked, weather, set().union(*(ids for _, _, ids in wishes)))
                     validate_draft(trip, draft, ranked)
+                    draft = shaped(draft, ranked, weather)
                     checks = review_draft(draft, ranked, weather, wishes)
                     attempts.append(SelfCheckRound(round=round_no, checks=checks))
                     best = (draft_score(checks), round_no, draft)

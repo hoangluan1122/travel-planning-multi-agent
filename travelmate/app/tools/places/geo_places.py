@@ -25,7 +25,7 @@ from pydantic import Field
 
 from app.core.base import AgentError
 from app.core.models import Model, Place
-from app.tools.places.osm_places import ATTRIBUTION, distance_m, normalized, safe_web_url
+from app.tools.places.osm_places import ATTRIBUTION, display_name, distance_m, normalized, safe_web_url
 from app.tools.places.vietnam_regions import load_catalog, name_key
 
 # Thẻ OpenStreetMap của từng loại địa điểm (ví dụ tourism:museum là điểm tham quan).
@@ -324,12 +324,14 @@ class GeoPlaceService:
         photon_url="https://photon.komoot.io",
         geocoding_url="https://geocoding-api.open-meteo.com/v1/search",
         overpass_url="https://overpass-api.de/api/interpreter",
+        osm_api_url="https://api.openstreetmap.org/api/0.6",
         nominatim_url="https://nominatim.openstreetmap.org",
     ):
         self.client = client or PublicGeoClient()
         self.photon_url = photon_url.rstrip("/")
         self.geocoding_url = geocoding_url
         self.overpass_url = overpass_url
+        self.osm_api_url = osm_api_url.rstrip("/")
         self.nominatim_url = nominatim_url.rstrip("/")
 
     # Danh thắng có tên quanh điểm đến (Overpass), gần nhất trước.
@@ -378,6 +380,25 @@ class GeoPlaceService:
                 out.append(place)
         return out
 
+    # Tên tiếng Việt (name:vi) cho các địa điểm OSM mà Photon chỉ trả tên tiếng Anh. Đọc thẳng từ API của
+    # OpenStreetMap (mỗi loại node/way/relation một lượt, nhiều điểm một lúc); Overpass công cộng hay quá tải.
+    async def vietnamese_names(self, place_ids):
+        """{place id: OSM name:vi} for "osm:<kind>/<id>" places that have one."""
+        ids = {}
+        for pid in place_ids:
+            kind, _, number = pid.removeprefix("osm:").partition("/")
+            if pid.startswith("osm:") and kind in {"node", "way", "relation"} and number.isdigit():
+                ids.setdefault(kind, []).append(number)
+        out = {}
+        for kind, numbers in ids.items():
+            payload, _, _, _ = await self.client.get(
+                f"{self.osm_api_url}/{kind}s.json", [(f"{kind}s", ",".join(numbers[:100]))], ttl=86400, timeout=8)
+            for item in payload.get("elements") or []:
+                vi = (item.get("tags") or {}).get("name:vi")
+                if isinstance(vi, str) and vi.strip() and item.get("type") == kind:
+                    out[f"osm:{kind}/{item['id']}"] = vi.strip()
+        return out
+
     # Đổi một kết quả Overpass thành Place; bỏ nơi không phải điểm tham quan.
     def parse_landmark(self, item, location, radius_m, stamp):
         tags = item.get("tags") or {}
@@ -414,7 +435,7 @@ class GeoPlaceService:
             website = None
         place = Place(
             id=f"osm:{kind}/{identity}",
-            name=name.strip(),
+            name=display_name(name, tags),
             address=address,
             latitude=lat,
             longitude=lon,
@@ -789,7 +810,7 @@ class GeoPlaceService:
             website = None
         opening = tags.get("opening_hours") if isinstance(tags.get("opening_hours"), str) else None
         place = Place(
-            id=f"osm:{kind}/{identity}", name=name, address=text, latitude=lat, longitude=lon,
+            id=f"osm:{kind}/{identity}", name=display_name(name, tags), address=text, latitude=lat, longitude=lon,
             source="osm_nominatim", source_url=url, attribution=ATTRIBUTION, fetched_at=stamp,
             types=[item["type"]], coordinate_kind="point" if kind == "node" else "geometry_center",
             website_url=website, opening_hours_raw=opening,
@@ -927,7 +948,7 @@ class GeoPlaceService:
             phone = None
         place = Place(
             id=f"osm:{kind}/{identity}",
-            name=name,
+            name=display_name(name, props.get("extra") or {}),
             address=address,
             latitude=lat,
             longitude=lon,

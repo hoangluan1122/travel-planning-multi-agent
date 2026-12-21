@@ -572,3 +572,54 @@ async def test_a_keyword_that_names_another_kind_is_found_there_and_said_so():
         PlaceSearchRequest(destination="Hội An", category="attraction", keyword="cà phê"))
     assert [p.name for p in result.places] == ["Cà Phê Xóm Ruộng"]
     assert result.warnings[0].startswith("Không có địa điểm loại “tham quan” khớp “cà phê”")
+
+
+async def test_english_only_names_take_the_osm_vietnamese_name_when_it_exists():
+    from app.core.models import Place
+    from app.tools.places.geo_places import GeoPlaceService
+
+    class Client:  # the OSM API answers for the nodes asked; Lien Hoa has no name:vi in OSM
+        def __init__(self):
+            self.asked = []
+
+        async def get(self, url, params, ttl=300, timeout=10):
+            self.asked.append((url, params))
+            return {"elements": [
+                {"type": "node", "id": 14351300838, "tags": {"name": "Holy Cannons of the Citadel of Hue",
+                                                              "name:vi": "Cửu vị Thần công"}},
+                {"type": "node", "id": 11914764769, "tags": {"name": "Lien Hoa"}},
+                {"type": "node", "id": 4526208991, "tags": {"name": "Hùng Vuong inn"}},
+                {"type": "node", "id": 3, "tags": {"name": "Cafe Muoi", "name:vi": "Cà phê Muối"}},
+                {"type": "node", "id": 5, "tags": {"name": "Quan Hung Vuong", "name:vi": "Quán Hùng Vương"}},
+                {"type": "node", "id": 1, "tags": {"name": "Hoàng Thành Huế", "name:vi": "Hoàng Thành"}},
+            ]}, None, False, url
+
+    def spot(pid, name):
+        return Place(id=pid, name=name, address="Huế", latitude=16.47, longitude=107.58, source="osm")
+
+    client = Client()
+    provider = OpenDataProvider(images=False, geo=GeoPlaceService(client=client), heritage=0)
+    places = [spot("osm:node/14351300838", "Holy Cannons of the Citadel of Hue"),
+              spot("osm:node/11914764769", "Lien Hoa"), spot("osm:node/4526208991", "Hùng Vuong inn"),
+              spot("osm:node/3", "CAFE MUOI"), spot("osm:node/5", "Quán Hung Vuong"), spot("osm:node/1", "Hoàng Thành Huế"),
+              spot("demo-1", "Quan Com")]
+    out = await provider.with_vietnamese_names(places)
+    # OSM has a Vietnamese name: use it. It has none: keep the name as it is, never guess the accents.
+    # A Vietnamese name is only replaced by the same words with accents, never by a shorter name.
+    assert [p.name for p in out] == ["Cửu vị Thần công", "Lien Hoa", "Hùng Vuong inn", "Cà phê Muối", "Quán Hùng Vương",
+                                     "Hoàng Thành Huế", "Quan Com"]
+    assert [p.id for p in out] == [p.id for p in places]  # ids never change
+    assert client.asked == [("https://api.openstreetmap.org/api/0.6/nodes.json",
+                             [("nodes", "14351300838,11914764769,4526208991,3,5,1")])]  # only OSM places are asked
+
+
+async def test_a_failed_name_lookup_keeps_the_names():
+    from app.core.models import Place
+
+    class Down:
+        async def vietnamese_names(self, ids):
+            raise TimeoutError
+
+    place = Place(id="osm:node/2", name="Holy Cannons", address="Huế", latitude=16.47, longitude=107.58, source="osm")
+    provider = OpenDataProvider(images=False, geo=Down(), heritage=0)
+    assert await provider.with_vietnamese_names([place]) == [place]

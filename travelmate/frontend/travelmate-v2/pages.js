@@ -59,7 +59,7 @@
         <div class="form-grid">${field('Ngày khởi hành', 'start', 'date', '')}${field('Ngày kết thúc', 'end', 'date', '')}${field('Số người', 'people', 'number', '2', 'min="1" max="50"')}
           <label class="field">Ngân sách toàn chuyến (VND)<input name="budget" type="number" value="5000000" required min="1000" step="1000" inputmode="numeric"><small class="tm-field-hint" id="tm-budget-hint"></small></label></div>
         <label class="field">Mức chi tiêu<select name="travel_style"><option value="budget">Tiết kiệm</option><option value="mid" selected>Vừa phải</option><option value="high">Cao cấp</option></select></label>
-        <fieldset><legend>Điều bạn muốn trải nghiệm</legend><div class="choice-grid">${interests.map((t, i) => `<label class="choice"><input type="checkbox" name="interests" value="${t}" ${i < 2 ? 'checked' : ''}>${t}</label>`).join('')}</div></fieldset>
+        <fieldset><legend>Điều bạn muốn trải nghiệm</legend><div class="choice-grid">${interests.map(t => `<label class="choice"><input type="checkbox" name="interests" value="${t}">${t}</label>`).join('')}</div></fieldset>
         <label class="field">Lưu ý khác<textarea name="notes" maxlength="1500" placeholder="Ví dụ: muốn đi chậm, có trẻ nhỏ, ăn chay, hạn chế di chuyển xa…" rows="3"></textarea></label>
         <div class="form-status" role="status"></div><button class="button dark full">Lập lịch trình <span><svg class="tm-i" aria-hidden="true"><use href="#i-sparkle"></use></svg></span></button></form>
       <aside class="form-aside"><span class="orb"><svg class="tm-i" aria-hidden="true"><use href="#i-sparkle"></use></svg></span><h2>Chưa cần biết<br>mọi chi tiết.</h2><p>TravelMate tìm địa điểm, xem dự báo thời tiết rồi xếp lịch từng ngày. Thường mất khoảng một phút.</p>
