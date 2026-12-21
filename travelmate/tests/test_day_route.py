@@ -1,6 +1,6 @@
 """Shorter days (sights between meals reordered) and the day route API used by the day map."""
 
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -19,8 +19,11 @@ PLACES = [place("a", 107.50), place("b", 107.51), place("c", 107.52), place("d",
 BY_ID = {p.id: p for p in PLACES}
 
 
+TRIP_DAY = date.today() + timedelta(days=2)  # a trip may not start in the past: never a fixed date
+
+
 def day(*stops):
-    return Day(date=date(2026, 12, 20), activities=[Activity(place_id=i, start_minute=s, end_minute=e) for i, s, e in stops])
+    return Day(date=TRIP_DAY, activities=[Activity(place_id=i, start_minute=s, end_minute=e) for i, s, e in stops])
 
 
 def test_zigzag_morning_is_straightened_and_lunch_keeps_its_time():
@@ -111,7 +114,7 @@ def test_plans_come_back_with_shortened_days():
     from app.core.models import BudgetResult, Context, WeatherResult
 
     zigzag = Draft(days=[day(("c", 480, 540), ("a", 555, 645), ("d", 660, 690), ("b", 705, 715))])
-    trip = TripRequest(destination="Huế", start_date=date(2026, 12, 20), end_date=date(2026, 12, 20),
+    trip = TripRequest(destination="Huế", start_date=TRIP_DAY, end_date=TRIP_DAY,
                        travelers=2, budget_vnd=5_000_000)
     assert trip  # a valid request for the same day
     response = plan_response(Context(), "demo", zigzag, PlaceResult(places=PLACES), WeatherResult(),
