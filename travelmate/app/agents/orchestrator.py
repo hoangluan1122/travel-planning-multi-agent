@@ -164,7 +164,7 @@ def budget_warnings(budget):
 
 # Gom kết quả các agent thành PlanResponse, gộp cảnh báo của mọi bước.
 def plan_response(context, mode, draft, ranked, weather, budget, memory=None, stays=()):
-    from app.agents.day_route import closed_warnings, idle_warnings, shorten_routes
+    from app.agents.day_route import closed_warnings, free_time, shorten_routes
 
     # Every orchestrator: sights between meals open on arrival and in the shortest order.
     draft = shorten_routes(draft, ranked.places)
@@ -176,11 +176,11 @@ def plan_response(context, mode, draft, ranked, weather, budget, memory=None, st
         weather=weather,
         budget=budget,
         stays=list(stays),
+        free_time=free_time(draft, ranked.places),
         warnings=(memory.warnings if memory else [])
         + ranked.warnings
         + weather.warnings
         + closed_warnings(draft, ranked.places)
-        + idle_warnings(draft, ranked.places)
         + budget_warnings(budget)
         + ["Bản nháp: giờ mở cửa chỉ kiểm tra được khi OpenStreetMap có ghi; nên xác nhận lại trước khi đi."]
         # Lodging/food/transport are estimated from the reference table; warn only when they are not.

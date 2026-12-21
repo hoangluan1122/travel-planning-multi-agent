@@ -470,6 +470,14 @@ class SelfCheckReport(Model):
 
 # Kết quả cuối cùng trả cho trang: lịch, địa điểm, thời tiết, chi phí, cảnh báo, nơi ở. status luôn là 'bản
 # nháp chưa xác minh'.
+# Khoảng trống từ 60 phút trở lên trong ngày (đã trừ thời gian đi), kèm lý do để hiện trên lịch.
+class FreeTime(Model):
+    date: date
+    start_minute: int = Field(ge=0, le=1439)
+    end_minute: int = Field(ge=1, le=1440)
+    reason: str = Field(max_length=200)
+
+
 class PlanResponse(Model):
     request_id: UUID
     mode: Literal["demo", "live"]
@@ -482,3 +490,4 @@ class PlanResponse(Model):
     stays: list[Place] = Field(default_factory=list)
     planning: PlanningTrace | None = None
     self_check: SelfCheckReport | None = None
+    free_time: list[FreeTime] = Field(default_factory=list, max_length=100)

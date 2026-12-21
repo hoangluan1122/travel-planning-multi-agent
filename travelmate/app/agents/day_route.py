@@ -206,14 +206,28 @@ def fill_gaps(draft, places, weather=None):
 
 
 # Khoảng trống còn lại sau khi đã lấp: nói rõ đó là thời gian tự do và vì sao, không để trống không lời giải thích.
-def idle_warnings(draft, places):
-    """One line per stretch still longer than LONG_GAP minutes (travel excluded), with the reason."""
+FREE_LABEL = 60  # a stretch this long (travel excluded) is shown on the day with its reason
+DINNER_FROM, LUNCH_UNTIL = 17 * 60, 15 * 60
+
+
+def free_reason(before, after, next_start):
+    if is_meal(after) and next_start >= DINNER_FROM:
+        return "Nghỉ ngơi / về khách sạn trước bữa tối"
+    if is_meal(before) and next_start <= LUNCH_UNTIL:
+        return "Nghỉ trưa sau bữa trưa"
+    return "Thời gian tự do, nghỉ ngơi (gần đó không còn điểm phù hợp chưa đi)"
+
+
+def free_time(draft, places):
+    """Every stretch of FREE_LABEL minutes or more with nothing planned (travel excluded), with its reason."""
+    from app.core.models import FreeTime
+
     by_id = {p.id: p for p in places}
     out = []
     for day in draft.days:
         for a, b in zip(day.activities, day.activities[1:]):
-            if a.place_id in by_id and b.place_id in by_id and free_minutes(a, b, by_id) > LONG_GAP:
+            if a.place_id in by_id and b.place_id in by_id and free_minutes(a, b, by_id) >= FREE_LABEL:
                 start = a.end_minute + travel_minutes(by_id[a.place_id], by_id[b.place_id])
-                out.append(f"Ngày {day.date:%d/%m}: {start // 60:02d}:{start % 60:02d}–{b.start_minute // 60:02d}:"
-                           f"{b.start_minute % 60:02d} để nghỉ ngơi, tự do (không còn điểm phù hợp chưa đi ở gần).")
+                out.append(FreeTime(date=day.date, start_minute=start, end_minute=b.start_minute,
+                                    reason=free_reason(by_id[a.place_id], by_id[b.place_id], b.start_minute)))
     return out

@@ -11,7 +11,7 @@ from test_planning import payload
 from test_self_check import ScriptedLLM, act
 
 from app.agents.budget import BudgetAgent
-from app.agents.day_route import fill_gaps, idle_warnings, travel_minutes
+from app.agents.day_route import fill_gaps, free_time, travel_minutes
 from app.agents.itinerary import PlannerAgent
 from app.agents.place import PlaceAgent
 from app.agents.planning import PlanningOrchestrator
@@ -108,14 +108,33 @@ def test_a_long_gap_is_filled_with_an_unused_place_nearby():
         assert 0 <= free <= 90
 
 
-def test_no_gap_over_90_minutes_is_left_without_a_reason():
+def test_no_gap_of_60_minutes_or_more_is_left_without_a_reason():
     only_food = [spot("r1", "Quán Bé Mặn", "restaurant"), spot("r2", "Bún chả cá 109", "restaurant")]
     lunch_to_dinner = Draft(days=[Day(date=payload_date(), activities=[act("r1", 720, 780), act("r2", 1110, 1170)])])
     out = fill_gaps(lunch_to_dinner, only_food)  # nothing left to add, and a meal is not stretched
     assert out == lunch_to_dinner
-    [note] = idle_warnings(out, only_food)
-    assert "13:05–18:30" in note and "nghỉ ngơi, tự do" in note
-    assert idle_warnings(fill_gaps(lunch_to_dinner, BROAD), BROAD) == []  # filled: nothing to explain
+    [note] = free_time(out, only_food)
+    assert (note.start_minute, note.end_minute) == (13 * 60 + 5, 18 * 60 + 30)
+    assert note.reason == "Nghỉ ngơi / về khách sạn trước bữa tối"
+    filled = fill_gaps(lunch_to_dinner, BROAD)
+    by_id = {p.id: p for p in BROAD}
+    labelled = {(n.start_minute, n.end_minute) for n in free_time(filled, BROAD)}
+    for a, b in zip(filled.days[0].activities, filled.days[0].activities[1:]):
+        start = a.end_minute + travel_minutes(by_id[a.place_id], by_id[b.place_id])
+        assert b.start_minute - start < 60 or (start, b.start_minute) in labelled
+
+
+def test_an_hour_and_a_half_before_dinner_is_labelled():
+    """Live AWS 21/12: 17:00-18:30 before dinner was blank (not over 90 minutes, so no note)."""
+    stops = [spot("m", "Bảo tàng Cổ vật", "museum"), spot("r2", "Bún chả cá 109", "restaurant"),
+             spot("r1", "Quán Bé Mặn", "restaurant")]
+    by_id = {p.id: p for p in stops}
+    end = 18 * 60 + 30 - 90 - travel_minutes(by_id["m"], by_id["r2"])
+    day_plan = Draft(days=[Day(date=payload_date(), activities=[act("r1", 720, 780), act("m", 810, end),
+                                                                 act("r2", 1110, 1170)])])
+    [note] = free_time(day_plan, stops)
+    assert note.end_minute - note.start_minute == 90 and note.reason == "Nghỉ ngơi / về khách sạn trước bữa tối"
+    assert free_time(day_plan, stops)[0].date == day_plan.days[0].date
 
 
 def payload_date():

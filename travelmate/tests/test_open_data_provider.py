@@ -104,6 +104,9 @@ async def test_search_merges_capped_categories_with_source_note():
         ("Hoàng Thành Huế", True), ("3 Ngon", True), ("Nina's Cafe", True),
         ("illegal entrance to palace, climb over", False), ("tan.", False), ("Chè", False),
         ("Street Food - " + "bánh xèo, " * 10, False),
+        # Live AWS 21/12: a generic description is not a place anyone can find by its name.
+        ("Family home", False), ("Street food corner", False), ("Nhà hàng", False), ("Cozy Restaurant", True),
+        ("The Coffee House", True),
     ],
 )
 def test_plausible_name_drops_osm_notes_and_fragments(name, ok):
@@ -623,3 +626,20 @@ async def test_a_failed_name_lookup_keeps_the_names():
     place = Place(id="osm:node/2", name="Holy Cannons", address="Huế", latitude=16.47, longitude=107.58, source="osm")
     provider = OpenDataProvider(images=False, geo=Down(), heritage=0)
     assert await provider.with_vietnamese_names([place]) == [place]
+
+
+@pytest.mark.parametrize(
+    "raw,shown",
+    [
+        # Live AWS 21/12: unaccented OSM names, with the phrases that can only be read one way.
+        ("Com Tam Dan Da", "Cơm Tấm Dan Da"), ("Lang Bich hoa Da Nang", "Làng Bích Họa Đà Nẵng"),
+        ("LAU & NUONG HA NOI", "Lẩu & Nướng Hà Nội"), ("CaPhe Phuong Nam", "Cà Phê Phương Nam"),
+        # Not certain, so kept: "Lang" alone (Làng or Lăng?), "Hue" (Huế or Huệ?), names already with accents.
+        ("Lang Tu Duc", "Lang Tu Duc"), ("Lien Hoa", "Lien Hoa"), ("Hùng Vuong inn", "Hùng Vuong inn"),
+        ("Quan Com Hue Ngon BBQ", "Quán Cơm Hue Ngon BBQ"),
+    ],
+)
+def test_display_name_adds_accents_only_where_certain(raw, shown):
+    from app.tools.places.osm_places import display_name
+
+    assert display_name(raw) == shown

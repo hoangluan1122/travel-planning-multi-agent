@@ -298,7 +298,7 @@ def test_place_names_prefer_vietnamese_and_lose_shouting_capitals():
 
     tags = {"name": "Holy Cannons of the Citadel of Hue", "name:vi": "Cửu Vị Thần Công"}
     assert display_name(tags["name"], tags) == "Cửu Vị Thần Công"
-    assert display_name("COM TAM DAN DA") == "Com Tam Dan Da"
+    assert display_name("COM TAM DAN DA") == "Cơm Tấm Dan Da"  # title case, then the phrase that is certain
     assert display_name("Bún bò Huế O Cương") == "Bún bò Huế O Cương"  # normal names are left alone
     assert display_name("KFC") == "KFC"  # a one-word brand stays as written
 

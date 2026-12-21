@@ -18,10 +18,11 @@ is returned with the plan so users can see how the agent planned.
 import asyncio
 import json
 import logging
+import re
 
 from pydantic import ValidationError
 
-from app.agents.day_route import fill_gaps, shorten_routes
+from app.agents.day_route import fill_gaps, is_meal, shorten_routes
 from app.agents.orchestrator import checked_places, checked_weather, plan_response, validate_draft
 from app.agents.plan_jobs import report as report_stage
 from app.agents.rule_scheduler import rule_draft
@@ -32,6 +33,7 @@ from app.core.models import (
     MAX_REPLANS,
     MAX_TARGETED_SEARCHES,
     BudgetInput,
+    CheckResult,
     Context,
     Observation,
     PlaceResult,
@@ -47,6 +49,7 @@ from app.core.models import (
     TravelPlan,
     TravelSubTask,
 )
+from app.tools.places.place_media import plain
 from app.tools.places.same_place import same_place
 
 logger = logging.getLogger(__name__)
@@ -200,10 +203,51 @@ def shaped(draft, ranked, weather):
 
 
 # Tiêu chí hiển thị là của bản lịch giao cho người dùng; nếu bước cuối còn đổi lịch thì chấm lại bản đó.
-def checks_of_delivered(report, checks):
+# unmet: sở thích không có địa điểm nào trong dữ liệu; ghi là chưa đạt ở mọi bản (không bản nào sửa được).
+def checks_of_delivered(report, checks, unmet=()):
     """The chosen round's checks and final_passed describe the draft actually returned."""
-    rounds = [r.model_copy(update={"checks": checks}) if r.round == report.chosen_round else r for r in report.rounds]
+    rounds = [r.model_copy(update={"checks": [*(checks if r.round == report.chosen_round else r.checks), *unmet]})
+              for r in report.rounds]
+    checks = [*checks, *unmet]
     return report.model_copy(update={"rounds": rounds, "final_passed": all(c.passed for c in checks)})
+
+
+# Sở thích người dùng chọn ("Biển & thiên nhiên") tách thành từng phần; phần nào chỉ có lượt tìm rỗng (không lượt
+# tìm nào khác ra kết quả cho nó) là chưa đáp ứng được. Không lấy từ khoá khác (ví dụ "quán") thay cho nó.
+INTEREST_PARTS = re.compile(r"\s*(?:&|,|/|\bvà\b)\s*")
+
+
+def overlaps(a, b):
+    a, b = plain(a), plain(b)
+    return bool(a) and bool(b) and (a in b or b in a)
+
+
+def unmet_interests(interests, found_keywords, empty_keywords):
+    """(part of a stated interest, the keyword searched) for every part only empty searches answered."""
+    out = []
+    for interest in dict.fromkeys(interests):
+        for part in filter(None, (x.strip() for x in INTEREST_PARTS.split(interest))):
+            if any(overlaps(part, k) for k in found_keywords) or any(overlaps(part, p) for p, _ in out):
+                continue
+            if miss := next((k for k in empty_keywords if overlaps(part, k)), None):
+                out.append((part, miss))
+    return out
+
+
+def unmet_report(destination, unmet, draft, places):
+    """A failed check and a plain note per unmet interest; the note names what the plan does instead."""
+    by_id = {p.id: p for p in places}
+    instead = list(dict.fromkeys(by_id[a.place_id].name for d in draft.days for a in d.activities
+                                 if a.place_id in by_id and not is_meal(by_id[a.place_id])))[:3]
+    checks, notes = [], []
+    for part, keyword in unmet:
+        checks.append(CheckResult(
+            id=f"wish:{plain(part)}"[:80], label=f"Có địa điểm cho sở thích “{part}”"[:200], passed=False, misses=1,
+            detail=f"Chưa đáp ứng sở thích “{part}”: {destination} không có địa điểm phù hợp trong dữ liệu "
+                   f"(đã tìm “{keyword}”, không có kết quả)."[:500]))
+        notes.append(f"{destination} không có địa điểm cho “{part}” trong dữ liệu nên lịch này chưa xếp "
+                     f"{part.lower()}" + (f"; gợi ý thay thế: {', '.join(instead)}." if instead else "."))
+    return checks, notes
 
 
 class PlanningOrchestrator:
@@ -272,7 +316,7 @@ class PlanningOrchestrator:
             raise
         # Bước 2: chờ kế hoạch (của LLM hoặc mặc định).
         plan, planner_kind = await plan_task
-        rounds = []
+        rounds, empty = [], []
 
         def signature(task):
             # A revised plan may reuse an id with a new keyword, so track what was searched.
@@ -296,6 +340,8 @@ class PlanningOrchestrator:
             observations = [obs for _, _, obs in results]
             for task, result, obs in results:
                 executed.add(signature(task))
+                if obs.outcome == "no_results":
+                    empty.append(task.inputs.keyword.strip())
                 if result is not None and result.places:
                     found[signature(task)] = (task, result)
             rounds.append(PlanRound(round=round_no + 1, plan=plan, observations=observations))
@@ -343,8 +389,10 @@ class PlanningOrchestrator:
         report_stage("budget")
         budget = await run("budget", BudgetInput(trip=trip, draft=draft, places=ranked))
         response = plan_response(context, self.mode, draft, ranked, weather, budget, preferences, places.stays)
-        report = checks_of_delivered(report, review_draft(response.draft, ranked, weather, wishes))
-        warnings = response.warnings
+        unmet, unmet_notes = unmet_report(trip.destination, unmet_interests(trip.interests, keywords, empty),
+                                          response.draft, ranked.places)
+        report = checks_of_delivered(report, review_draft(response.draft, ranked, weather, wishes), unmet)
+        warnings = [*unmet_notes, *response.warnings]
         if report.scheduled_by == "rules":
             warnings = [RULE_FALLBACK_WARNING, *warnings]
         return response.model_copy(update={

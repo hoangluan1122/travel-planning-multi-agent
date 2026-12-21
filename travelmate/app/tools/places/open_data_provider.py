@@ -70,6 +70,14 @@ GENERIC_WORDS = ("trung tâm", "centre", "center", "nhà văn hóa")
 CITY_CODES = ("PPLC", "PPLA", "OSM:city", "PPLA2", "OSM:town")
 
 
+# Tên chỉ là mô tả chung, không ai tìm ra được chỗ đó theo tên ("Family home", "Nhà hàng").
+GENERIC_NAMES = {
+    "family home", "home", "my home", "house", "restaurant", "cafe", "coffee", "coffee shop", "food",
+    "street food", "street food corner", "food court", "bar", "kitchen", "quan an", "nha hang", "quan ca phe",
+    "ca phe", "quan com", "com binh dan",
+}
+
+
 # Ưu tiên thành phố/thị xã khi chọn giữa nhiều nơi trùng tên.
 def city_rank(locality):
     code = locality.feature_code
@@ -86,7 +94,8 @@ def plausible_name(name):
     name = name.strip()
     letters = sum(ch.isalpha() for ch in name)
     first = next((ch for ch in name if ch.isalnum()), "")
-    return 4 <= letters and len(name) <= 70 and (first.isdigit() or first.isupper())
+    return (4 <= letters and len(name) <= 70 and (first.isdigit() or first.isupper())
+            and plain(name) not in GENERIC_NAMES)
 
 
 def name_key(place):
