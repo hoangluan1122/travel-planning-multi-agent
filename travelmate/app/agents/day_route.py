@@ -151,3 +151,69 @@ def closed_warnings(draft, places):
             status = f"mở lúc {opens // 60:02d}:{opens % 60:02d}" if opens is not None else "không mở cửa giờ đó"
             out.append(f"{place.name}: lịch đến lúc {when}, nhưng theo giờ trên OpenStreetMap nơi này {status}.")
     return out
+
+
+LONG_GAP = 90  # minutes of nothing planned (travel excluded) that need filling or a reason
+FILL_MIN, MAX_EXTRA = 45, 60  # shortest visit worth adding; how much longer a sight may be made
+
+
+def free_minutes(a, b, by_id):
+    return b.start_minute - a.end_minute - travel_minutes(by_id.get(a.place_id), by_id.get(b.place_id))
+
+
+# Lấp khoảng trống dài (> 90 phút, đã trừ thời gian đi): thêm điểm chưa dùng gần nhất (không lặp, mưa thì tránh
+# ngoài trời), không có thì kéo dài điểm tham quan liền trước tối đa 60 phút. Bữa ăn và thời gian đi giữ nguyên.
+def fill_gaps(draft, places, weather=None):
+    """Long empty stretches get an unused nearby sight (or cafe), else the sight before runs longer."""
+    from app.agents.rule_scheduler import MAX_ACTIVITIES, kind_of
+    from app.agents.self_check import OUTDOOR_TYPES, RAIN_CODES
+
+    by_id = {p.id: p for p in places}
+    used = {a.place_id for d in draft.days for a in d.activities}
+    rain = {d.date for d in (weather.days if weather else []) if d.weather_code in RAIN_CODES}
+    days = []
+    for day in draft.days:
+        acts, i = list(day.activities), 0
+        while i < len(acts) - 1:
+            a, b = acts[i], acts[i + 1]
+            if free_minutes(a, b, by_id) <= LONG_GAP or a.place_id not in by_id or b.place_id not in by_id:
+                i += 1
+                continue
+            has_cafe = any(kind_of(by_id[x.place_id]) == "cafe" for x in acts if x.place_id in by_id)
+            here, there = by_id[a.place_id], by_id[b.place_id]
+            choices = sorted(
+                (p for p in places if p.id not in used and (kind_of(p) == "sight" or kind_of(p) == "cafe" and not has_cafe)
+                 and not (day.date in rain and OUTDOOR_TYPES & set(p.types))),
+                key=lambda p: travel_minutes(here, p) + travel_minutes(p, there))
+            added = None
+            for c in choices if len(acts) < MAX_ACTIVITIES else []:
+                start = a.end_minute + travel_minutes(here, c)
+                length = min(90 if kind_of(c) == "sight" else 60, b.start_minute - travel_minutes(c, there) - start)
+                if length >= FILL_MIN:
+                    added = a.model_copy(update={"place_id": c.id, "start_minute": start, "end_minute": start + length})
+                    break
+            if added is not None:
+                acts.insert(i + 1, added)
+                used.add(added.place_id)
+            elif kind_of(here) == "sight":  # nothing to add: stay longer where you are
+                end = min(b.start_minute - travel_minutes(here, there), a.end_minute + MAX_EXTRA)
+                acts[i] = a.model_copy(update={"end_minute": end})
+                i += 1
+            else:
+                i += 1
+        days.append(day.model_copy(update={"activities": acts}))
+    return draft.model_copy(update={"days": days})
+
+
+# Khoảng trống còn lại sau khi đã lấp: nói rõ đó là thời gian tự do và vì sao, không để trống không lời giải thích.
+def idle_warnings(draft, places):
+    """One line per stretch still longer than LONG_GAP minutes (travel excluded), with the reason."""
+    by_id = {p.id: p for p in places}
+    out = []
+    for day in draft.days:
+        for a, b in zip(day.activities, day.activities[1:]):
+            if a.place_id in by_id and b.place_id in by_id and free_minutes(a, b, by_id) > LONG_GAP:
+                start = a.end_minute + travel_minutes(by_id[a.place_id], by_id[b.place_id])
+                out.append(f"Ngày {day.date:%d/%m}: {start // 60:02d}:{start % 60:02d}–{b.start_minute // 60:02d}:"
+                           f"{b.start_minute % 60:02d} để nghỉ ngơi, tự do (không còn điểm phù hợp chưa đi ở gần).")
+    return out
