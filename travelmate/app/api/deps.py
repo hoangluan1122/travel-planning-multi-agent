@@ -9,8 +9,10 @@ check), a signed-in user (session cookie or Bearer session token), or an anonymo
 # hiển thị cho người dùng.
 
 import asyncio
+import json
 import logging
 import secrets
+import time
 from datetime import datetime, timedelta
 from typing import Annotated
 
@@ -30,6 +32,8 @@ Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
 
 # Tên hiển thị trong thông báo hết hạn mức.
 QUOTA_LABELS = {"plan": "lượt lập lịch trình", "chat": "tin nhắn với Trợ lý AI"}
+# Địa điểm vừa ghi (cùng dữ liệu) trong khoảng này thì không ghi lại.
+REMEMBER_TTL_S = 6 * 3600
 
 
 # Dùng cho header Retry-After khi hết hạn mức.
@@ -60,6 +64,7 @@ class ApiDeps:
 
     def __init__(self, settings, store):
         self.settings, self.store = settings, store
+        self._remembered = {}  # place id -> (written at, hash of the data written)
 
     # --- Who is calling --------------------------------------------------------------------
 
@@ -138,9 +143,25 @@ class ApiDeps:
 
     # Lưu địa điểm vào cơ sở dữ liệu để trang địa điểm, yêu thích và đánh giá tìm lại được.
     async def remember(self, places):
-        """Keep places users were shown, so place pages, favourites and reviews can find them."""
+        """Keep places users were shown, so place pages, favourites and reviews can find them.
+
+        A place already written with the same data in the last REMEMBER_TTL_S is not written again: a
+        repeated search (served from the cache) then costs no database write.
+        """
+        now, fresh = time.monotonic(), []
+        for place in places:
+            data = place.model_dump(mode="json")
+            digest = hash(json.dumps(data, sort_keys=True, ensure_ascii=False))
+            seen = self._remembered.get(place.id)
+            if seen is None or seen[1] != digest or now - seen[0] > REMEMBER_TTL_S:
+                fresh.append((place.id, digest, data))
+        if not fresh:
+            return
         try:
-            await asyncio.to_thread(self.store.remember_places, [p.model_dump(mode="json") for p in places])
+            await asyncio.to_thread(self.store.remember_places, [data for _, _, data in fresh])
+            if len(self._remembered) > 20_000:
+                self._remembered.clear()
+            self._remembered.update({ident: (now, digest) for ident, digest, _ in fresh})
         except Exception as exc:  # the product database must never break planning
             logger.warning("store remember_places outcome=failed error_type=%s", type(exc).__name__)
 

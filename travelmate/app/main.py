@@ -14,6 +14,9 @@ This file only puts the pieces together:
 # File này không chứa logic nghiệp vụ: nó chỉ đọc cấu hình, dựng các dịch vụ (agent, nguồn dữ liệu, cơ sở dữ
 # liệu) rồi gắn từng nhóm endpoint vào ứng dụng FastAPI.
 
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
@@ -33,6 +36,29 @@ from app.trust.policy import load_policies
 # Older code and tests import these from app.main.
 # Giữ các tên cũ để code và test cũ vẫn viết được `from app.main import ...`.
 __all__ = ["CachingProvider", "HidingProvider", "Settings", "build_services", "create_app"]
+
+
+# Làm nóng bộ nhớ đệm địa điểm ở nền khi máy chủ chạy (chỉ nguồn OpenStreetMap thật); không chặn khởi động hay
+# /health, dừng khi máy chủ tắt.
+def place_warmup(services):
+    @asynccontextmanager
+    async def lifespan(_app):
+        from app.tools.places.open_data_provider import OpenDataProvider
+        from app.tools.places.provider_wrappers import warm_up
+
+        cache, task = services.provider, None
+        while not isinstance(cache, CachingProvider) and isinstance(cache, HidingProvider):
+            cache = cache.inner
+        if (services.settings.travelmate_place_warmup and isinstance(cache, CachingProvider)
+                and isinstance(cache.inner, OpenDataProvider)):
+            task = asyncio.create_task(warm_up(cache))
+        yield
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    return lifespan
 
 
 # Tạo ứng dụng FastAPI. Test truyền orchestrator/provider/chat/store giả để thay một phần; khi chạy thật thì
@@ -55,7 +81,7 @@ def create_app(settings=None, orchestrator=None, provider=None, chat=None, store
     # Danh sách các lịch trình đang tạo nền (nằm trong bộ nhớ của tiến trình).
     jobs = PlanJobs()
 
-    app = FastAPI(title="TravelMate API", version="0.1.0")
+    app = FastAPI(title="TravelMate API", version="0.1.0", lifespan=place_warmup(services))
     # Lỗi nhập liệu bằng tiếng Việt, có tên trường dễ hiểu (app/api/errors.py).
     from fastapi.exceptions import RequestValidationError
 
