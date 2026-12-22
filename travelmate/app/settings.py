@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     # open_data (OpenStreetMap/Photon + Open-Meteo, no key).
     # Nguồn địa điểm khi chạy live. Render dùng 'open_data' (miễn phí).
     travelmate_place_provider: Literal["google", "open_data"] = "google"
+    # open_data: keep the popular cities' place searches fresh in the background (warm cache).
+    # Làm nóng bộ nhớ đệm địa điểm của các thành phố phổ biến ở nền (không chặn khởi động).
+    travelmate_place_warmup: bool = True
 
     # --- Memory and tracing --------------------------------------------------------------
     # Saved preferences for planning (read-only). The host binds one authenticated identity;

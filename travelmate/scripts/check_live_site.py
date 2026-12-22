@@ -169,6 +169,29 @@ class Checker:
             return OK, "Photon trả lời; Wikipedia (dự phòng) không trả lời"
         return FAIL, "cả Photon lẫn Wikipedia đều không trả lời: không tạo được lịch trình"
 
+    # Tìm địa điểm Huế theo 3 nhóm, mỗi nhóm 1 lần đầu + 5 lần lặp (lặp phải trúng bộ nhớ đệm): p95 lặp quá
+    # 2 giây thì cảnh báo. Không tốn lượt Gemini.
+    def search_speed(self, repeats=5):
+        firsts, warm, counts = [], [], []
+        for category in ("attraction", "restaurant", "hotel"):
+            body = {"destination": "Huế", "category": category, "limit": 20}
+            for attempt in range(repeats + 1):
+                started = time.monotonic()
+                res = request(self.url("/api/v1/places/search"), data=body, token=self.token, timeout=60)
+                seconds = time.monotonic() - started
+                if res.status != 200:
+                    return FAIL, f"{category}: HTTP {res.status} sau {seconds:.1f} giây"
+                (firsts if attempt == 0 else warm).append(seconds)
+                if attempt == 0:
+                    counts.append(len(res.json().get("places", [])))
+        warm.sort()
+        p50, p95 = warm[len(warm) // 2], warm[max(0, -(-len(warm) * 95 // 100) - 1)]
+        detail = (f"Huế {counts[0]}/{counts[1]}/{counts[2]} địa điểm; lần đầu {max(firsts):.1f} giây (chậm nhất), "
+                  f"lặp lại p50 {p50:.2f} giây, p95 {p95:.2f} giây")
+        if not all(counts):
+            return FAIL, detail + " (một nhóm không có địa điểm)"
+        return (WARN, detail + " (lặp lại quá 2 giây)") if p95 > 2 else (OK, detail)
+
     # One real plan, end to end (Gemini included)
 
     # Tạo một lịch trình thật bằng token vận hành (tốn một lượt Gemini).
@@ -216,6 +239,10 @@ class Checker:
                          ("Bảo vệ API", self.guard), ("Open-Meteo", self.open_meteo),
                          ("Nguồn địa điểm", self.place_sources)]:
             self.check(name, fn)
+        if self.token:
+            self.check("Tốc độ tìm địa điểm", self.search_speed)
+        else:
+            self.record("Tốc độ tìm địa điểm", WARN, "bỏ qua: chưa có TRAVELMATE_API_TOKEN")
         if plan:
             if self.token:
                 self.check("Tạo lịch trình thật", self.plan)

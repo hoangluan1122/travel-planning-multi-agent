@@ -9,80 +9,197 @@ provider itself: `HidingProvider(CachingProvider(OpenDataProvider(), store, "ope
 
 import asyncio
 import logging
+import time
 import unicodedata
+from collections import OrderedDict
 
 from app.core.models import PlaceResult
+from app.tools.places.place_media import plain
 
 logger = logging.getLogger(__name__)
 
-# Kết quả tìm địa điểm được dùng lại trong 24 giờ.
+# Pool một chuyến (search) được dùng lại trong 24 giờ.
 PLACE_CACHE_TTL_S = 24 * 3600
 # Bump when what a place search returns changes (e.g. photos), so cached results are not reused.
 # Tăng số này khi đổi dữ liệu trả về để bỏ qua kết quả cũ đã lưu.
-PLACE_CACHE_VERSION = 7  # 7: pool quotas, distances, near-duplicates merged, ranking notes; 6: known phrases accented, generic names dropped; 5: OSM name:vi for every OSM place; 4: 12 restaurants and 4 cafes (a 3-day trip needs 9 meals); 3: live OSM only (no Wikipedia list), closed places dropped, photos checked by position
+PLACE_CACHE_VERSION = 8  # 8: keys without accents ("Hue" = "Huế"), searches kept at 20 places; 7: pool quotas, distances, near-duplicates merged, ranking notes; 6: known phrases accented, generic names dropped; 5: OSM name:vi for every OSM place; 4: 12 restaurants and 4 cafes (a 3-day trip needs 9 meals); 3: live OSM only (no Wikipedia list), closed places dropped, photos checked by position
 
-
-# Lượt tìm theo từ khoá (trang Khám phá, các lượt tìm của Planning Agent) được dùng lại trong 6 giờ.
-SEARCH_CACHE_TTL_S = 6 * 3600
+# Lượt tìm theo nhóm/từ khoá (Khám phá, Planning Agent). Địa điểm OSM đổi theo ngày chứ không theo giờ, nên
+# 6 giờ là "mới"; tới 24 giờ vẫn trả ngay bản đã có và làm mới ở nền (stale-while-revalidate), quá 24 giờ thì
+# tìm lại rồi mới trả (quán đóng cửa, đổi tên không nằm trong kết quả quá một ngày).
+SEARCH_FRESH_S = 6 * 3600
+SEARCH_STALE_S = 24 * 3600
+# Luôn tìm và lưu 20 địa điểm (mức tối đa API cho phép), rồi cắt theo limit: Khám phá (12) và lượt tìm 20 dùng
+# chung một bản.
+SEARCH_LIMIT = 20
+MEMORY_ENTRIES = 512
 
 
 def norm(text):
     return " ".join(unicodedata.normalize("NFC", text).casefold().split())
 
 
-# Bộ nhớ đệm: lần tạo lịch thứ hai cho cùng thành phố bỏ qua ~15 giây tra bản đồ.
-class CachingProvider:
-    """Keeps a complete place search per destination for a day, in the product database.
+def place_key(destination):
+    """"Huế", "Hue", " hue " -> "hue": one cache entry whatever the accents, case or spaces."""
+    return plain(destination)
 
-    The map lookups take ~15 s of every plan; a second plan for the same city reuses them.
-    A result where a source failed and a fallback filled in is not kept, so an outage does
-    not leave a thin list for a day. The database is the cache so it survives the free
-    server going to sleep.
+
+def refresh_failed(job):
+    if not job.cancelled() and job.exception() is not None:  # the old result stays in use until the next try
+        logger.warning("place_cache refresh outcome=failed error_type=%s", type(job.exception()).__name__)
+
+
+# Bộ nhớ đệm hai lớp: bộ nhớ của tiến trình (micro giây) trước, rồi cơ sở dữ liệu (sống qua khởi động lại,
+# dùng chung giữa AWS và Render). Mỗi khoá chỉ một lượt tìm thật tại một thời điểm.
+class CachingProvider:
+    """Keeps place searches in memory and in the product database.
+
+    The map lookups take seconds; a repeated search is answered from memory, else from the
+    database (which survives restarts and is shared by both servers). A result where a source
+    failed and a fallback filled in is not kept, so an outage does not leave a thin list.
     """
 
-    def __init__(self, provider, store, name, ttl_s=PLACE_CACHE_TTL_S):
+    def __init__(self, provider, store, name, ttl_s=PLACE_CACHE_TTL_S, fresh_s=SEARCH_FRESH_S,
+                 stale_s=SEARCH_STALE_S):
         self.inner, self.store, self.name, self.ttl_s = provider, store, name, ttl_s
+        self.fresh_s, self.stale_s = fresh_s, stale_s
+        self.memory = OrderedDict()  # key -> (fetched_at epoch seconds, PlaceResult)
+        self.running = {}  # key -> the one lookup in progress for it
+        self.background = set()
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
 
-    # Khoá lưu: tên nguồn + phiên bản + điểm đến đã chuẩn hoá.
+    # Khoá lưu: tên nguồn + phiên bản + điểm đến đã bỏ dấu.
     def key(self, trip):
-        # "Đà Nẵng", "đà nẵng" and " Đà  Nẵng " share one entry.
-        destination = " ".join(unicodedata.normalize("NFC", trip.destination).casefold().split())
-        return f"{self.name}:v{PLACE_CACHE_VERSION}:{destination}"
+        return f"{self.name}:v{PLACE_CACHE_VERSION}:{place_key(trip.destination)}"
 
-    # Cùng điểm đến + danh mục + từ khoá + bán kính + số lượng thì dùng lại; kết quả thiếu vì một nguồn chậm
-    # (ghi chú PARTIAL_NOTE) không được lưu.
-    async def search_places(self, query):
-        from app.tools.places.open_data_provider import PARTIAL_NOTE
-
-        key = f"{self.name}:v{PLACE_CACHE_VERSION}:q:" + "|".join([
-            norm(query.destination), query.category, norm(query.keyword), str(query.radius_m), str(query.limit),
+    def search_key(self, query):
+        # The keyword keeps its accents: "phở" and "phố" are different searches.
+        return f"{self.name}:v{PLACE_CACHE_VERSION}:q:" + "|".join([
+            place_key(query.destination), query.category, norm(query.keyword), str(query.radius_m),
             query.location_id or ""])
+
+    # --- the two layers ---------------------------------------------------------------------------------
+
+    def keep(self, key, fetched_at, result):
+        self.memory[key] = (fetched_at, result)
+        self.memory.move_to_end(key)
+        while len(self.memory) > MEMORY_ENTRIES:
+            self.memory.popitem(last=False)
+
+    async def stored(self, key, max_age):
+        """((fetched_at, result), layer) from memory or the database; (None, layer) when missing or too old."""
+        hit = self.memory.get(key)
+        if hit is not None and time.time() - hit[0] <= max_age:
+            self.memory.move_to_end(key)
+            return hit, "memory"
         try:
-            cached = await asyncio.to_thread(self.store.cached_places, key, SEARCH_CACHE_TTL_S)
-            if cached is not None:
-                return PlaceResult.model_validate(cached)
+            entry = await asyncio.to_thread(self.read, key, max_age)
         except Exception as exc:  # a broken cache must never break a search
             logger.warning("place_cache read outcome=failed error_type=%s", type(exc).__name__)
+            return None, "error"
+        if entry is None:
+            return None, "miss"
+        data, fetched_at = entry
+        result = PlaceResult.model_validate(data)
+        self.keep(key, fetched_at, result)
+        return (fetched_at, result), "db"
+
+    def read(self, key, max_age):
+        if hasattr(self.store, "cached_entry"):
+            entry = self.store.cached_entry(key)
+            return entry if entry is not None and time.time() - entry[1] <= max_age else None
+        data = self.store.cached_places(key, max_age)  # older stores: no age, so it counts as fresh
+        return None if data is None else (data, time.time())
+
+    async def save(self, key, result):
+        self.keep(key, time.time(), result)
+        try:
+            await asyncio.to_thread(self.store.cache_places, key, result.model_dump(mode="json"))
+        except Exception as exc:
+            logger.warning("place_cache write outcome=failed error_type=%s", type(exc).__name__)
+
+    async def once(self, key, fetch):
+        """One real lookup per key at a time; callers arriving meanwhile share its result."""
+        task = self.running.get(key)
+        if task is None:
+            task = asyncio.create_task(fetch())
+            self.running[key] = task
+            task.add_done_callback(lambda done: self.running.pop(key) if self.running.get(key) is done else None)
+        return await asyncio.shield(task)
+
+    def refresh_later(self, key, fetch):
+        if key in self.running:
+            return
+        job = asyncio.create_task(self.once(key, fetch))
+        self.background.add(job)
+        job.add_done_callback(self.background.discard)
+        job.add_done_callback(refresh_failed)
+
+    def with_photos(self, result):
+        """Photos found after the result was stored (they keep loading in the background) are added."""
+        images = getattr(self.inner, "images", None)
+        if not images or not hasattr(images, "from_cache"):
+            return result
+        places = images.from_cache(result.places)
+        return result if places == result.places else result.model_copy(update={"places": places})
+
+    # --- searches by group or keyword ----------------------------------------------------------------------
+
+    async def search_places(self, query):
+        started = time.perf_counter()
+        key = self.search_key(query)
+        full = query.model_copy(update={"limit": SEARCH_LIMIT})
+        hit, layer = await self.stored(key, self.stale_s)
+        if hit is not None:
+            fetched_at, result = hit
+            if time.time() - fetched_at > self.fresh_s:
+                self.refresh_later(key, lambda: self.fetch_search(key, full))
+                layer += "+refresh"
+        else:
+            result, layer = await self.once(key, lambda: self.fetch_search(key, full)), "source"
+        result = self.with_photos(result)
+        logger.info("place_search cache=%s category=%s ms=%d", layer, query.category,
+                    (time.perf_counter() - started) * 1000)
+        return result.model_copy(update={"places": result.places[: query.limit]})
+
+    async def fetch_search(self, key, query):
+        from app.tools.places.open_data_provider import PARTIAL_NOTE
+
         result = await self.inner.search_places(query)
-        if PARTIAL_NOTE not in result.warnings:
-            try:
-                await asyncio.to_thread(self.store.cache_places, key, result.model_dump(mode="json"))
-            except Exception as exc:
-                logger.warning("place_cache write outcome=failed error_type=%s", type(exc).__name__)
+        if PARTIAL_NOTE not in result.warnings:  # a slow source left it short: not kept
+            await self.save(key, result)
         return result
 
+    # Làm nóng: tìm thật chỉ khi bản đã lưu không còn mới; chờ xong mới trả (mỗi lần một lượt).
+    async def warm(self, query):
+        key = self.search_key(query)
+        hit, _ = await self.stored(key, self.fresh_s)
+        if hit is None:
+            await self.once(key, lambda: self.fetch_search(key, query.model_copy(update={"limit": SEARCH_LIMIT})))
+        return hit is None
+
+    async def warm_pool(self, trip):
+        hit, _ = await self.stored(self.key(trip), self.ttl_s)
+        if hit is None:
+            await self.search(trip)
+        return hit is None
+
+    # --- the pool of one trip ------------------------------------------------------------------------------
+
     async def search(self, trip):
+        started = time.perf_counter()
         key = self.key(trip)
-        try:
-            # Cơ sở dữ liệu là thao tác chặn, chạy ở luồng riêng để không chặn máy chủ.
-            cached = await asyncio.to_thread(self.store.cached_places, key, self.ttl_s)
-            if cached is not None:
-                return PlaceResult.model_validate(cached)
-        except Exception as exc:  # a broken cache must never break planning
-            logger.warning("place_cache read outcome=failed error_type=%s", type(exc).__name__)
+        hit, layer = await self.stored(key, self.ttl_s)
+        if hit is not None:
+            result = hit[1]
+        else:
+            result, layer = await self.once(key, lambda: self.fetch_pool(key, trip)), "source"
+        logger.info("place_pool cache=%s ms=%d", layer, (time.perf_counter() - started) * 1000)
+        return self.with_photos(result)
+
+    async def fetch_pool(self, key, trip):
         # Providers that can tell a complete result from a fallback say so; others are trusted.
         # Chỉ lưu kết quả đầy đủ. Kết quả có nguồn lỗi (dùng nguồn dự phòng) không lưu, để sự cố không để
         # lại danh sách thiếu suốt một ngày.
@@ -91,11 +208,51 @@ class CachingProvider:
         else:
             result, complete = await self.inner.search(trip), True
         if complete:
-            try:
-                await asyncio.to_thread(self.store.cache_places, key, result.model_dump(mode="json"))
-            except Exception as exc:
-                logger.warning("place_cache write outcome=failed error_type=%s", type(exc).__name__)
+            await self.save(key, result)
         return result
+
+
+# Thành phố được tìm nhiều (danh sách gợi ý của trang chủ/Khám phá) được làm nóng ở nền: khi khởi động rồi mỗi
+# 5 giờ (trước khi bản 6 giờ hết mới). Mỗi lần một lượt tìm, nghỉ giữa các lượt, bỏ qua bản còn mới (máy chủ
+# kia đã làm, hoặc vừa khởi động lại): không dồn tải lên Photon/Wikipedia.
+WARM_CITIES = ("Huế", "Đà Nẵng", "Đà Lạt", "Hà Nội", "TP. Hồ Chí Minh", "Nha Trang", "Hội An", "Phú Quốc")
+WARM_CATEGORIES = ("attraction", "restaurant", "hotel")
+WARM_EVERY_S = 5 * 3600
+
+
+async def warm_up(provider, cities=WARM_CITIES, delay_s=30, pause_s=3, every_s=WARM_EVERY_S, rounds=None):
+    """Background task: keep the popular cities' searches and trip pools fresh. Never raises."""
+    from datetime import date, timedelta
+
+    from app.core.models import PlaceSearchRequest, TripRequest
+
+    await asyncio.sleep(delay_s)  # after start-up: health checks and first visitors come first
+    done = 0
+    while rounds is None or done < rounds:
+        started, fetched = time.perf_counter(), 0
+        start = date.today() + timedelta(days=30)
+        for city in cities:
+            jobs = [provider.warm(PlaceSearchRequest(destination=city, category=c, limit=SEARCH_LIMIT))
+                    for c in WARM_CATEGORIES]
+            jobs.append(provider.warm_pool(TripRequest(destination=city, start_date=start,
+                                                       end_date=start + timedelta(days=2), travelers=2,
+                                                       budget_vnd=5_000_000, interests=[])))
+            for job in jobs:  # one at a time
+                try:
+                    fetched += bool(await job)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.warning("place_warmup city_index=%d outcome=failed error_type=%s", cities.index(city),
+                                   type(exc).__name__)
+                    fetched += 1
+                if fetched:
+                    await asyncio.sleep(pause_s)
+        logger.info("place_warmup cities=%d fetched=%d ms=%d", len(cities), fetched,
+                    (time.perf_counter() - started) * 1000)
+        done += 1
+        if rounds is None or done < rounds:
+            await asyncio.sleep(every_s)
 
 
 # Lọc địa điểm admin đã ẩn khỏi mọi kết quả: tìm kiếm, lịch trình, chat.

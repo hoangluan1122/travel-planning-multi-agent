@@ -165,6 +165,7 @@ class WikipediaImages:
         self.semaphore = asyncio.Semaphore(concurrency)
         self.timeout, self.deadline_s = timeout, deadline_s
         self.cache = {}
+        self.jobs = set()  # photo lookups still running after a search returned
         self.illustrations = {}  # Wikipedia title -> PlacePhoto (or None: the article has no photo)
         self.illustration_locks = {}
 
@@ -309,23 +310,36 @@ class WikipediaImages:
         return photo
 
     # Thêm ảnh cho nhiều địa điểm cùng lúc, trong giới hạn thời gian; hết giờ thì giữ những ảnh đã có.
-    async def enrich(self, places):
+    # wait_s: chỉ chờ chừng này giây; ảnh còn lại vẫn được tìm tiếp ở nền (tới deadline_s) và nằm sẵn trong
+    # self.cache cho lần sau (from_cache).
+    async def enrich(self, places, wait_s=None):
         """Return places with a free photo added where one clearly matches, within a time budget."""
-        wanted = [p for p in places if p.photo is None][: self.limit]
-        if not wanted:
-            return places
-        found = {}
+        wanted = [p for p in places if p.photo is None and p.id not in self.cache][: self.limit]
+        if wanted:
+            job = asyncio.create_task(self.find_all(wanted))
+            self.jobs.add(job)
+            job.add_done_callback(self.jobs.discard)
+            try:
+                await asyncio.wait_for(asyncio.shield(job), wait_s if wait_s is not None else self.deadline_s + 1)
+            except TimeoutError:
+                pass  # the rest keeps loading in the background
+        return self.from_cache(places)
+
+    # Tìm ảnh cho tất cả trong một client, tối đa deadline_s; mỗi kết quả vào self.cache khi xong.
+    async def find_all(self, places):
         async with httpx.AsyncClient(
             timeout=self.timeout, transport=self.transport, headers={"User-Agent": USER_AGENT}
         ) as client:
-            tasks = {asyncio.create_task(self.find(client, p)): p for p in wanted}
-            done, pending = await asyncio.wait(tasks, timeout=self.deadline_s)
+            tasks = [asyncio.create_task(self.find(client, p)) for p in places]
+            _, pending = await asyncio.wait(tasks, timeout=self.deadline_s)
             for task in pending:
                 task.cancel()
-            for task in done:
-                if not task.cancelled() and task.exception() is None and task.result():
-                    found[tasks[task].id] = task.result()
-        return [p.model_copy(update={"photo": found[p.id]}) if p.id in found else p for p in places]
+            await asyncio.gather(*tasks, return_exceptions=True)  # collect every outcome, errors included
+
+    def from_cache(self, places):
+        """Places with the photos already found for them (no network)."""
+        return [p.model_copy(update={"photo": self.cache[p.id]}) if p.photo is None and self.cache.get(p.id) else p
+                for p in places]
 
 
 # Chỉ phục vụ tên ảnh mà chính máy chủ đã trả ra, để khoá Google không bị dùng cho yêu cầu tuỳ ý.

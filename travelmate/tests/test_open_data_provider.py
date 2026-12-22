@@ -498,7 +498,7 @@ async def test_stays_and_keyword_results_get_photos_too():
         def __init__(self):
             self.asked = []
 
-        async def enrich(self, places):
+        async def enrich(self, places, wait_s=None):
             self.asked.append([p.id for p in places])
             return places
 

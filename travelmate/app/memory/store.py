@@ -19,15 +19,24 @@ Security notes:
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 import sqlite3
+import threading
 import time
 import uuid
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+logger = logging.getLogger(__name__)
+
 SESSION_TTL_S = 30 * 24 * 3600
+# PostgreSQL (Neon) ở xa máy chủ: mở kết nối mới tốn bắt tay TLS + xác thực cho mỗi câu lệnh. Giữ vài kết nối
+# rảnh để dùng lại; kết nối rảnh quá IDLE_AGE_S thì bỏ (Neon cắt kết nối rảnh, máy chủ có thể đã ngủ).
+IDLE_MAX, IDLE_AGE_S, IDLE_PING_S = 4, 60, 10
+# Danh sách địa điểm bị ẩn được đọc ở mọi lượt tìm: nhớ 30 giây (ẩn/hiện trên máy chủ này xoá ngay bản nhớ).
+HIDDEN_TTL_S = 30
 RESET_TTL_S = 30 * 60
 SCRYPT = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
 
@@ -131,8 +140,8 @@ def is_postgres_url(value):
 class Db:
     """One connection with the same interface on SQLite and PostgreSQL; commits on success."""
 
-    def __init__(self, conn, postgres):
-        self.conn, self.postgres = conn, postgres
+    def __init__(self, conn, postgres, release=None):
+        self.conn, self.postgres, self.release = conn, postgres, release
 
     # SQLite dùng dấu ? cho tham số, PostgreSQL dùng %s: đổi tự động.
     def sql(self, statement):
@@ -160,7 +169,10 @@ class Db:
             self.conn.rollback()
 
     def close(self):
-        self.conn.close()
+        if self.release is not None:
+            self.release(self.conn)  # back to the store's idle connections, if still usable
+        else:
+            self.conn.close()
 
 
 # Lỗi nghiệp vụ (email đã dùng, sai mật khẩu...) có câu thông báo an toàn để hiện cho người dùng, kèm mã
@@ -211,6 +223,8 @@ class Store:
             raise ValueError("PostgreSQL needs the postgres extra: uv sync --extra postgres")
         self.location = str(location) if self.postgres else Path(location)
         self.admin_email = admin_email.strip().casefold()
+        self._idle, self._idle_lock = [], threading.Lock()  # [(connection, released at)]
+        self._hidden = None  # (read at, ids)
         schema = SCHEMA.replace("{AUTO_ID}", "BIGSERIAL PRIMARY KEY" if self.postgres
                                 else "INTEGER PRIMARY KEY AUTOINCREMENT")
         with closing(self.connect()) as db, db:
@@ -226,12 +240,52 @@ class Store:
     # Mở kết nối mới tới PostgreSQL hoặc SQLite.
     def connect(self):
         if self.postgres:
-            return Db(psycopg.connect(self.location, row_factory=dict_row, connect_timeout=10), True)
+            conn = self._reused()
+            if conn is None:
+                started = time.perf_counter()
+                conn = psycopg.connect(self.location, row_factory=dict_row, connect_timeout=10)
+                logger.info("db connect backend=postgresql ms=%d", (time.perf_counter() - started) * 1000)
+            return Db(conn, True, self._release)
         conn = sqlite3.connect(self.location, timeout=10)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA journal_mode = WAL")
         return Db(conn, False)
+
+    # Kết nối rảnh còn dùng được (mới nhất trước); rảnh lâu thì thử một câu SELECT 1 trước khi trả.
+    def _reused(self):
+        while True:
+            with self._idle_lock:
+                if not self._idle:
+                    return None
+                conn, released = self._idle.pop()
+            idle = time.monotonic() - released
+            if idle > IDLE_AGE_S or conn.closed:
+                conn.close()
+                continue
+            if idle > IDLE_PING_S:
+                try:
+                    conn.execute("SELECT 1")
+                    conn.rollback()
+                except Exception:
+                    conn.close()
+                    continue
+            return conn
+
+    # Trả kết nối về: giao dịch đọc còn mở thì rollback; lỗi hoặc đầy thì đóng hẳn.
+    def _release(self, conn):
+        try:
+            status = conn.info.transaction_status
+            if status in (psycopg.pq.TransactionStatus.INTRANS, psycopg.pq.TransactionStatus.INERROR):
+                conn.rollback()
+            usable = not conn.closed and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+        except Exception:
+            usable = False
+        with self._idle_lock:
+            if usable and len(self._idle) < IDLE_MAX:
+                self._idle.append((conn, time.monotonic()))
+                return
+        conn.close()
 
     # Ghi nhật ký thao tác của admin (ai, làm gì, với đối tượng nào).
     def audit(self, db, actor_id, action, target):
@@ -365,6 +419,12 @@ class Store:
                 [(p["id"], json.dumps(p, ensure_ascii=False), now, now) for p in places])
 
     # Bộ nhớ đệm tìm địa điểm (dùng bởi CachingProvider).
+    def cached_entry(self, key):
+        """(JSON dict, fetched_at epoch seconds) stored by cache_places, or None; the caller judges the age."""
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT data, fetched_at FROM place_cache WHERE key = ?", (key,)).fetchone()
+        return None if row is None else (json.loads(row["data"]), row["fetched_at"])
+
     def cached_places(self, key, max_age_s):
         """A place search result (JSON dict) stored by cache_places, if younger than max_age_s."""
         with closing(self.connect()) as db:
@@ -381,8 +441,13 @@ class Store:
 
     # Id các địa điểm admin đã ẩn.
     def hidden_place_ids(self):
+        hidden = self._hidden
+        if hidden is not None and time.monotonic() - hidden[0] < HIDDEN_TTL_S:
+            return set(hidden[1])
         with closing(self.connect()) as db:
-            return {r["id"] for r in db.execute("SELECT id FROM places WHERE hidden = 1")}
+            ids = {r["id"] for r in db.execute("SELECT id FROM places WHERE hidden = 1")}
+        self._hidden = (time.monotonic(), frozenset(ids))
+        return ids
 
     # Trang địa điểm: thông tin, điểm đánh giá, các đánh giá đã duyệt.
     def place(self, place_id, viewer=None, see_hidden=False):
@@ -742,9 +807,11 @@ class Store:
             if hidden is not None:
                 db.execute("UPDATE places SET hidden = ? WHERE id = ?", (int(hidden), place_id))
                 self.audit(db, actor_id, "hide_place" if hidden else "show_place", place_id)
+                self._hidden = None  # searches on this server see the change at once
             if admin_note is not None:
                 db.execute("UPDATE places SET admin_note = ? WHERE id = ?", (admin_note.strip(), place_id))
                 self.audit(db, actor_id, "note_place", place_id)
+        self._hidden = None  # again after the commit: a search in between may have read the old list
         return self.place(place_id, {"role": "admin", "id": actor_id}, see_hidden=True)
 
     # Các đánh giá bị báo cáo đang chờ admin xem.

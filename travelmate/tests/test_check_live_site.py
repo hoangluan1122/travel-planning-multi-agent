@@ -51,7 +51,7 @@ def server(tmp_path_factory):
 
 def test_site_checks_pass_on_a_running_server(server):
     checker = live.Checker(server, token=TOKEN, wake_s=20)
-    for fn in (checker.wake, checker.home, checker.pages, checker.guard, checker.plan):
+    for fn in (checker.wake, checker.home, checker.pages, checker.guard, checker.search_speed, checker.plan):
         status, detail = fn()
         assert status in {live.OK, live.WARN}, (fn.__name__, detail)
     assert "tệp giao diện" in checker.home()[1]

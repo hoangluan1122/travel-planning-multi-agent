@@ -12,6 +12,7 @@ no public Nominatim dependency and no locality centre substituted for a POI.
 
 import asyncio
 import json
+import logging
 import math
 import re
 import time
@@ -27,6 +28,11 @@ from app.core.base import AgentError
 from app.core.models import Model, Place
 from app.tools.places.osm_places import ATTRIBUTION, display_name, distance_m, normalized, safe_web_url
 from app.tools.places.vietnam_regions import load_catalog, name_key
+
+logger = logging.getLogger(__name__)
+# Photon và Nominatim thường trả lời dưới 1 giây; quá 3 giây thì coi là lỗi (nguồn dự phòng hoặc kết quả một phần),
+# không chờ 10 giây. Thời gian xếp hàng chờ lượt (~1 lượt/giây/máy chủ theo chính sách dùng miễn phí) không tính.
+PHOTON_TIMEOUT_S = 3
 
 # Thẻ OpenStreetMap của từng loại địa điểm (ví dụ tourism:museum là điểm tham quan).
 TAGS = {
@@ -278,6 +284,8 @@ class PublicGeoClient:
             # Photon/Overpass).
             await asyncio.sleep(max(0, self.interval - (now - self._last.get(host, 0.0))))
             self._last[host] = time.monotonic()
+            # Thời gian theo nguồn (chỉ tên máy chủ, không ghi tham số tìm): biết lần sau nguồn nào chậm.
+            started, outcome = time.perf_counter(), "failed"
             try:
                 async with httpx.AsyncClient(
                     transport=self.transport,
@@ -306,13 +314,18 @@ class PublicGeoClient:
                 # Photon and Overpass answer an object, Nominatim a list.
                 if not isinstance(payload, (dict, list)) or (isinstance(payload, dict) and payload.get("error")):
                     raise ValueError("Invalid source payload")
+                outcome = "ok"
             except httpx.TimeoutException:
+                outcome = "timeout"
                 # A server that hangs (Photon at capacity) would make every later search wait
                 # the full timeout again; fail fast for a while instead, as for a 5xx.
                 self._cooldown[host] = time.monotonic() + 60
                 raise TimeoutError("Geographic source timed out") from None
             except (httpx.HTTPError, ValueError, TypeError):
                 raise AgentError("Geographic source unavailable or invalid") from None
+            finally:
+                logger.info("place_source host=%s outcome=%s ms=%d queued_ms=%d", host, outcome,
+                            (time.perf_counter() - started) * 1000, (started - now) * 1000 if now else 0)
             stamp = datetime.now(UTC)
             if len(self._cache) >= 128:
                 self._cache.pop(next(iter(self._cache)))
@@ -729,7 +742,7 @@ class GeoPlaceService:
         else:
             params += [("radius", str(radius_m / 1000))]
             endpoint = self.photon_url + "/reverse"
-        payload, stamp, cache, retrieval = await self.client.get(endpoint, params)
+        payload, stamp, cache, retrieval = await self.client.get(endpoint, params, timeout=PHOTON_TIMEOUT_S)
         if (
             payload.get("type") != "FeatureCollection"
             or not isinstance(payload.get("features"), list)
@@ -776,7 +789,8 @@ class GeoPlaceService:
         for phrase in ([keyword] if keyword else NOMINATIM_PHRASES.get(category, ())):
             params = [("q", phrase), ("format", "jsonv2"), ("viewbox", box), ("bounded", "1"), ("limit", "40"),
                       ("extratags", "1"), ("addressdetails", "1"), ("accept-language", "vi"), ("countrycodes", "vn")]
-            payload, stamp, cache, retrieval = await self.client.get(self.nominatim_url + "/search", params, ttl=600)
+            payload, stamp, cache, retrieval = await self.client.get(self.nominatim_url + "/search", params, ttl=600,
+                                                                     timeout=PHOTON_TIMEOUT_S)
             for item in payload if isinstance(payload, list) else []:
                 try:
                     place, info = self.parse_nominatim(item, category, location, radius_m, stamp, cache, retrieval)

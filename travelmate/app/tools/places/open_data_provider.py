@@ -57,8 +57,11 @@ SOURCE_NOTE = (
 KIND_LABELS = {"attraction": "tham quan", "restaurant": "ăn uống", "hotel": "lưu trú"}
 # Kết quả xác định điểm đến được nhớ 10 phút (tìm địa điểm và thời tiết dùng chung).
 LOCALITY_TTL_S = 600
-# Thời gian chờ tối đa cho một nguồn (một nhóm địa điểm, một từ khoá phụ); quá thì trả phần đã có kèm ghi chú.
-SOURCE_TIMEOUT_S = 12
+# Hạn chờ cho cả một nhóm/từ khoá phụ (gồm thời gian xếp hàng tới Photon); mỗi lượt gọi riêng có hạn 3 giây
+# (geo_places.PHOTON_TIMEOUT_S). Quá hạn thì trả phần đã có kèm ghi chú.
+SOURCE_TIMEOUT_S = 8
+# Một lượt tìm chờ ảnh tối đa chừng này giây; ảnh tìm chậm hơn vẫn được nạp tiếp ở nền cho lần xem sau.
+SEARCH_PHOTO_WAIT_S = 2.5
 PARTIAL_NOTE = "Một nguồn địa điểm trả lời chậm nên kết quả có thể chưa đủ; thử lại sau ít phút để xem thêm."
 
 
@@ -557,7 +560,8 @@ class OpenDataProvider:
             warnings.append(f"Ít kết quả trong {km(base)} quanh trung tâm nên đã mở rộng tới {km(widest)}; "
                             "địa điểm ghi “lân cận” ở xa trung tâm hơn.")
         # Places found for a stated wish ("mì Quảng") are often the ones a plan leads with: give them photos too.
-        found = await self.images.enrich(found) if self.images else found
+        # A search waits SEARCH_PHOTO_WAIT_S for photos; the rest keep loading and reach the next view (cache).
+        found = await self.images.enrich(found, wait_s=SEARCH_PHOTO_WAIT_S) if self.images else found
         return PlaceResult(places=found, warnings=warnings + partial + [SOURCE_NOTE], alternatives=alternatives)
 
     # Một lượt tìm trong một bán kính: từ khoá chính, các từ đồng nghĩa (song song), danh sách gần đó và danh
