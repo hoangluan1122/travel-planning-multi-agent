@@ -2,6 +2,16 @@
 
 Tài liệu chia làm ba nhóm. Mới đọc lần đầu: xem [sản phẩm](san-pham/product-features.md) trước, rồi đến kiến trúc.
 
+## Nguyên tắc: đọc trước khi thay đổi
+
+| Tài liệu | Nói về |
+|---|---|
+| [PRODUCT.md](PRODUCT.md) | Nguyên tắc sản phẩm: ưu tiên gì khi phải chọn, và những gì không làm |
+| [DESIGN.md](DESIGN.md) | Nguyên tắc giao diện: màu, chữ, trạng thái, điện thoại, câu chữ |
+| [SECURITY.md](SECURITY.md) | Mô hình đe doạ: bảo vệ gì, trước ai, mức nào là đủ |
+
+Kiểm tra một thay đổi: skill [`verify`](../.claude/skills/verify/SKILL.md) (Claude Code gọi bằng `/verify`).
+
 ## Kiến trúc: các pattern agent trong dự án (`kien-truc/`)
 
 | Tài liệu | Nói về |
