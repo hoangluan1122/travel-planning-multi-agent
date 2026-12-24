@@ -70,6 +70,11 @@ class DestinationNotFound(UserError):
     """No place in Vietnam matches what the traveller typed."""
 
 
+# Nguồn bản đồ hỏng hoặc quá chậm (không phải lỗi người dùng): lớp cache có thể trả danh sách đã lưu.
+class SourcesBusy(UserError):
+    """The map sources failed or timed out; the traveller's input was fine."""
+
+
 # Người dùng ghi nhiều điểm đến trong một ô ("Huế và Đà Nẵng"): nhận ra từng nơi, đề nghị tạo chuyến riêng.
 class SeveralDestinations(UserError):
     """Two or more real destinations in one field; one plan covers one destination for now."""
@@ -253,7 +258,7 @@ class OpenDataProvider:
             except UserError:
                 raise
             except (AgentError, TimeoutError) as exc:  # the map sources are down or too slow
-                raise UserError(f"Máy chủ bản đồ đang bận nên chưa tìm được “{destination}”. "
+                raise SourcesBusy(f"Máy chủ bản đồ đang bận nên chưa tìm được “{destination}”. "
                                 "Vui lòng thử lại sau ít phút.") from exc
             self._localities[key] = (time.monotonic(), location, notes)
             return location, list(notes)
@@ -390,7 +395,7 @@ class OpenDataProvider:
             places, stays = enriched[:len(places)], enriched[len(places):]
         places = apply_tickets(places, trip.destination)
         if failures == len(self.pickers):
-            raise UserError("Nguồn địa điểm không phản hồi. Vui lòng thử lại sau ít phút.")
+            raise SourcesBusy("Nguồn địa điểm không phản hồi. Vui lòng thử lại sau ít phút.")
         if failures:
             warnings.append("Một nhóm địa điểm không tải được; danh sách có thể thiếu.")
         if not places:

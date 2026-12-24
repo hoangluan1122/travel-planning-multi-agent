@@ -32,6 +32,10 @@ SEARCH_STALE_S = 24 * 3600
 # Luôn tìm và lưu 20 địa điểm (mức tối đa API cho phép), rồi cắt theo limit: Khám phá (12) và lượt tìm 20 dùng
 # chung một bản.
 SEARCH_LIMIT = 20
+# Khi Photon/Nominatim từ chối (thường gặp với IP máy chủ đám mây), pool cũ tới 7 ngày vẫn hơn báo lỗi: địa
+# điểm OSM đổi chậm, và lịch trình có ghi chú rằng danh sách là bản đã lưu.
+STALE_ON_ERROR_S = 7 * 24 * 3600
+STALE_NOTE = "Nguồn bản đồ đang bận nên lịch trình dùng danh sách địa điểm đã lưu"
 MEMORY_ENTRIES = 512
 
 
@@ -42,6 +46,13 @@ def norm(text):
 def place_key(destination):
     """"Huế", "Hue", " hue " -> "hue": one cache entry whatever the accents, case or spaces."""
     return plain(destination)
+
+
+def source_errors():
+    """Map-source failures an older kept pool may stand in for (not bugs, not a destination that is wrong)."""
+    from app.tools.places.open_data_provider import SourcesBusy
+
+    return (SourcesBusy, TimeoutError)
 
 
 def refresh_failed(job):
@@ -195,7 +206,13 @@ class CachingProvider:
         if hit is not None:
             result = hit[1]
         else:
-            result, layer = await self.once(key, lambda: self.fetch_pool(key, trip)), "source"
+            try:
+                result, layer = await self.once(key, lambda: self.fetch_pool(key, trip)), "source"
+            except source_errors():
+                result = await self.last_pool(key)
+                if result is None:
+                    raise
+                layer = "stale-on-error"
         logger.info("place_pool cache=%s ms=%d", layer, (time.perf_counter() - started) * 1000)
         return self.with_photos(result)
 
@@ -209,7 +226,21 @@ class CachingProvider:
             result, complete = await self.inner.search(trip), True
         if complete:
             await self.save(key, result)
+        elif result.places:  # e.g. Overpass landmarks missing: kept only for when the sources are down
+            await self.save(key + ":partial", result)
         return result
+
+    async def last_pool(self, key):
+        """The newest kept pool for this city (complete first, else partial), with a note; None if none."""
+        for k in (key, key + ":partial"):
+            hit, _ = await self.stored(k, STALE_ON_ERROR_S)
+            if hit is not None:
+                fetched_at, result = hit
+                hours = max(1, round((time.time() - fetched_at) / 3600))
+                logger.warning("place_pool outcome=stale_on_error age_h=%d", hours)
+                note = f"{STALE_NOTE} khoảng {hours} giờ trước."
+                return result.model_copy(update={"warnings": [*result.warnings, note]})
+        return None
 
 
 # Thành phố được tìm nhiều (danh sách gợi ý của trang chủ/Khám phá) được làm nóng ở nền: khi khởi động rồi mỗi

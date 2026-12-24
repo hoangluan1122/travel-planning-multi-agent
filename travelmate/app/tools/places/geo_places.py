@@ -269,7 +269,7 @@ class PublicGeoClient:
     async def get(self, url, params, ttl=300, timeout=10):
         params = tuple(sorted(params))
         key = (url, params)
-        host = httpx.URL(url).host
+        host, asked = httpx.URL(url).host, time.perf_counter()
         # Mỗi máy chủ một khoá: các yêu cầu tới cùng máy chủ đi lần lượt, máy chủ khác không phải chờ.
         async with self._locks.setdefault(host, asyncio.Lock()):
             now = time.monotonic()
@@ -325,7 +325,7 @@ class PublicGeoClient:
                 raise AgentError("Geographic source unavailable or invalid") from None
             finally:
                 logger.info("place_source host=%s outcome=%s ms=%d queued_ms=%d", host, outcome,
-                            (time.perf_counter() - started) * 1000, (started - now) * 1000 if now else 0)
+                            (time.perf_counter() - started) * 1000, (started - asked) * 1000)
             stamp = datetime.now(UTC)
             if len(self._cache) >= 128:
                 self._cache.pop(next(iter(self._cache)))
