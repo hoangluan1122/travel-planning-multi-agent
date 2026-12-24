@@ -8,7 +8,8 @@
   'use strict';
   const root = document.getElementById('tm-preview');
   if (!root || !document.getElementById('home')?.classList.contains('visible')) return;
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+  let still = motionPreference.matches;
 
   // Sketch-map positions (viewBox 320×250): river runs west to east through the city.
   const PLACES = {
@@ -35,7 +36,15 @@
   const weather = root.querySelector('.tm-pv-weather');
   const pinsLayer = root.querySelector('.tm-pv-pins');
   const route = root.querySelector('.tm-pv-route');
+  const trace = root.querySelector('.tm-pv-route-trace');
+  const map = root.querySelector('.tm-pv-map');
   const tickets = root.querySelector('[data-pv-tickets]');
+  const tablist = root.querySelector('[role=tablist]');
+  const announcement = document.createElement('p');
+  announcement.className = 'tm-pv-announcement';
+  announcement.setAttribute('role', 'status');
+  announcement.setAttribute('aria-atomic', 'true');
+  root.append(announcement);
   const svgNS = 'http://www.w3.org/2000/svg';
 
   // Every place gets a pin once; the day's pins are numbered and highlighted.
@@ -49,7 +58,26 @@
     pins[key] = g;
   }
 
-  let current = 0, tween, swap;
+  let current = 0, displayed = 0, tween, swap, routeAnimation;
+  let mapVisible = !('IntersectionObserver' in window);
+  let tracePending = true;
+  const animateRoute = () => {
+    if (still || !mapVisible || !tracePending) return;
+    tracePending = false;
+    routeAnimation = trace.animate([
+      {strokeDashoffset: 1, opacity: 1},
+      {strokeDashoffset: 0, opacity: 1, offset: .78},
+      {strokeDashoffset: 0, opacity: 0},
+    ], {duration: 950, easing: 'cubic-bezier(.45,0,.25,1)'});
+  };
+
+  if (!mapVisible) {
+    const observer = new IntersectionObserver(entries => {
+      mapVisible = entries.at(-1).intersectionRatio >= .18;
+      animateRoute();
+    }, {threshold: .18});
+    observer.observe(map);
+  }
   const countTo = (el, from, to) => {
     cancelAnimationFrame(tween);
     if (still) { el.textContent = money(to); return; }
@@ -67,11 +95,11 @@
     weather.innerHTML = `<svg class="tm-i" aria-hidden="true"><use href="#${d.weather[0]}"></use></svg> ${esc(d.weather[1])}`;
     let n = 0;
     const order = [];
-    list.innerHTML = d.stops.map(([time, key, note]) => {
+    list.innerHTML = d.stops.map(([time, key, note], index) => {
       const place = key ? PLACES[key] : null;
       if (place) order.push(key);
       const num = place ? ++n : '';
-      return `<li${key ? ` data-place="${key}"` : ' class="meal"'} style="--i:${order.length}">
+      return `<li${key ? ` data-place="${key}"` : ' class="meal"'} style="--i:${index}">
         <span class="tm-pv-time">${time}</span>
         <span class="tm-pv-dot">${num || '<svg class="tm-i" aria-hidden="true"><use href="#i-food"></use></svg>'}</span>
         <span class="tm-pv-what"><b>${esc(place ? place.name : note)}</b>${place && note ? `<small>${esc(note)}</small>` : ''}</span>
@@ -79,33 +107,57 @@
     }).join('');
     for (const [key, pin] of Object.entries(pins)) {
       const at = order.indexOf(key);
+      pin.classList.remove('hot');
       pin.classList.toggle('on', at >= 0);
       pin.querySelector('text').textContent = at >= 0 ? String(at + 1) : '';
     }
-    route.setAttribute('points', order.map(k => `${PLACES[k].x},${PLACES[k].y}`).join(' '));
-    if (!still) { route.classList.remove('draw'); void route.getBBox(); route.classList.add('draw'); }
+    const points = order.map(k => `${PLACES[k].x},${PLACES[k].y}`).join(' ');
+    route.setAttribute('points', points);
+    trace.setAttribute('points', points);
+    routeAnimation?.cancel();
+    tracePending = true;
+    animateRoute();
+  };
+
+  const commitDay = () => {
+    const before = TICKETS[displayed];
+    draw(current);
+    displayed = current;
+    panel.setAttribute('aria-labelledby', tabs[current].id);
+    panel.classList.remove('out');
+    panel.removeAttribute('aria-busy');
+    countTo(tickets, before, TICKETS[current]);
+    announcement.textContent = `${tabs[current].textContent}: ${DAYS[current].weather[1]}. ${money(TICKETS[current])} / người.`;
   };
 
   const select = (day, focus) => {
     if (day === current) return;
-    const before = TICKETS[current];
     tabs.forEach((tab, i) => {
       tab.setAttribute('aria-selected', String(i === day));
       tab.tabIndex = i === day ? 0 : -1;
     });
-    panel.setAttribute('aria-labelledby', tabs[day].id);
+    tablist.style.setProperty('--day-index', day);
     if (focus) tabs[day].focus();
     current = day;
-    countTo(tickets, before, TICKETS[day]);
-    if (still) { draw(day); return; }
     // Quick switching: only the last chosen day is drawn.
     clearTimeout(swap);
+    cancelAnimationFrame(tween);
+    if (still) { commitDay(); return; }
+    panel.setAttribute('aria-busy', 'true');
     panel.classList.add('out');
-    swap = setTimeout(() => { draw(current); panel.classList.remove('out'); }, 180);
+    swap = setTimeout(commitDay, 140);
   };
 
+  motionPreference.addEventListener('change', e => {
+    still = e.matches;
+    if (!still) return;
+    clearTimeout(swap);
+    cancelAnimationFrame(tween);
+    commitDay();
+  });
+
   tabs.forEach((tab, i) => tab.addEventListener('click', () => select(i)));
-  root.querySelector('[role=tablist]').addEventListener('keydown', e => {
+  tablist.addEventListener('keydown', e => {
     const move = {ArrowRight: 1, ArrowLeft: -1}[e.key];
     if (move) { e.preventDefault(); select((current + move + tabs.length) % tabs.length, true); }
     if (e.key === 'Home') { e.preventDefault(); select(0, true); }
