@@ -138,6 +138,12 @@ class Place(Model):
     nearby: bool = False
     # Vì sao địa điểm đứng ở vị trí này, hoặc vì sao được gợi ý thay thế (tiếng Việt, cho người dùng đọc).
     rank_note: str | None = Field(default=None, max_length=300)
+    # Round 9, nơi ở: chỉ có khi tag OpenStreetMap thật có (stars, internet_access, wheelchair, khu vực của địa
+    # chỉ); trống là nguồn không ghi, không phải "không có". Chuyến đã lưu trước đó vẫn đọc được.
+    stars: float | None = Field(default=None, ge=0, le=7)
+    wifi: bool | None = None
+    wheelchair: Literal["yes", "limited", "no"] | None = None
+    area: str | None = Field(default=None, max_length=200)
 
 
 # Kết quả tìm địa điểm: danh sách địa điểm, cảnh báo cho người dùng và nơi ở.

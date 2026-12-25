@@ -57,9 +57,51 @@
     const next = day.activities[k + 1], f = next && (result.free_time || []).find(x => x.date === day.date && x.end_minute === next.start_minute);
     return f ? `<li class="tm-free"><time>${time(f.start_minute)}–${time(f.end_minute)}</time><span>${esc(f.reason)}</span></li>` : '';
   };
-  const bookingLink = (p, request) => `https://www.booking.com/searchresults.html?${new URLSearchParams({ss:`${p.name}, ${request.destination}`,checkin:request.start_date,checkout:nextDay(request.end_date),group_adults:String(request.travelers),no_rooms:'1',lang:'vi'})}`;
-  // Mục 'Nơi ở gợi ý' ở cuối trang lịch trình.
-  const stays = (items, request) => items?.length ? `<h2 class="tm-section-title">Nơi ở gợi ý</h2><p class="api-meta">Giá phòng theo đêm chưa có từ nguồn dữ liệu; bấm “Xem giá phòng” để xem giá thật cho đúng ngày và số người.</p><div class="api-grid">${items.map(p=>`<article class="api-card">${photo(p)}<h3>${esc(p.name)}</h3>${stars(p)}<p>${esc(p.address||'')}</p><p>${esc(price(p))}</p><p>${placeLinks(p)} · <a href="${esc(bookingLink(p, request))}" target="_blank" rel="noopener noreferrer">Xem giá phòng&nbsp;↗</a></p></article>`).join('')}</div>` : '';
+  // Booking: đúng ngày nhận phòng (ngày đi), trả phòng (ngày về, như số đêm trong phần chi phí) và số người.
+  // Không có p: tìm chung theo điểm đến, cho lúc chưa tìm được nơi ở nào.
+  const bookingLink = (p, request) => `https://www.booking.com/searchresults.html?${new URLSearchParams({ss:p?`${p.name}, ${request.destination}`:request.destination,checkin:request.start_date,checkout:request.end_date>request.start_date?request.end_date:nextDay(request.start_date),group_adults:String(request.travelers),no_rooms:'1',lang:'vi'})}`;
+  const stayKinds = {hotel:'Khách sạn',guest_house:'Nhà khách',hostel:'Hostel',motel:'Nhà nghỉ (motel)',resort:'Resort',apartment:'Căn hộ',camp_site:'Khu cắm trại'};
+  const notSights = new Set(['restaurant','cafe','fast_food','food_court','bar','pub',...Object.keys(stayKinds)]);
+  const meters = (a, b) => {const r=Math.PI/180, x=Math.sin((b.latitude-a.latitude)*r/2)**2+Math.cos(a.latitude*r)*Math.cos(b.latitude*r)*Math.sin((b.longitude-a.longitude)*r/2)**2; return 12742000*Math.asin(Math.min(1,Math.sqrt(x)))};
+  // Dưới 1 km: mét, làm tròn 50 m; tới 10 km: một số lẻ; xa hơn: số km tròn.
+  const distanceText = m => m < 1000 ? `${Math.max(50, Math.round(m/50)*50)}\u00a0m` : `${(m < 10000 ? Math.round(m/100)/10 : Math.round(m/1000)).toLocaleString('vi-VN')}\u00a0km`;
+  const levelStyle = {inexpensive:'budget',moderate:'mid',expensive:'high',very_expensive:'high'};
+  const hasPrice = p => p?.price_level || p?.price_range?.low_vnd != null || p?.price_range?.high_vnd != null;
+  // Mục 'Nơi ở gợi ý' ở cuối trang lịch trình: chỉ thông tin có trong dữ liệu; trường nào nguồn không ghi thì không hiện.
+  const stays = (items, request, result = {}) => {
+    const intro = '<p class="api-meta">Nơi ở lấy từ OpenStreetMap (dữ liệu cộng đồng). Giá thật xem qua nút “Xem giá phòng” theo đúng ngày và số người của chuyến; khoảng giá trong thẻ chỉ là ước tính tham khảo.</p>';
+    const out = a => `<a class="button outline" href="${esc(a)}" target="_blank" rel="noopener noreferrer">`;
+    if (!items?.length) return `<section class="tm-stays"><h2 class="tm-section-title">Nơi ở gợi ý</h2><div class="tm-stays-empty"><p><strong>Chưa tìm được nơi ở gợi ý cho điểm đến này.</strong> Bạn vẫn có thể tự tìm phòng theo đúng ngày và số người của chuyến.</p>${out(bookingLink(null, request))}Tìm phòng ở ${esc(request.destination)}&nbsp;↗</a></div></section>`;
+    const style = result.budget?.travel_style || request.travel_style || 'mid';
+    // Giá phòng tham khảo theo mức chi tiêu: dòng Lưu trú của phần chi phí = giá/phòng/đêm × số phòng × số đêm.
+    const ref = (result.budget?.lines || []).find(l => l.category === 'lodging' && l.kind === 'reference');
+    const units = Math.ceil(request.travelers / 2) * Math.round((new Date(request.end_date) - new Date(request.start_date)) / 864e5);
+    const refText = ref && units > 0 ? `Khoảng ${money(Math.round(ref.low_vnd/units))} – ${money(Math.round(ref.high_vnd/units))}/phòng/đêm theo mức ${esc((styles[style]||'').toLowerCase())} — ước tính tham khảo, chưa phải giá thật của nơi này. Bấm “Xem giá phòng” để xem giá đúng ngày.` : '';
+    const day1 = result.draft?.days?.[0]?.activities || [];
+    const sight = day1.map(a => (result.places || []).find(x => x.id === a.place_id)).find(x => x && Number.isFinite(x.latitude) && !(x.types || []).some(t => notSights.has(t)));
+    const sorted = [...items].sort((a, b) => (!!a.nearby - !!b.nearby) || ((a.distance_m ?? Infinity) - (b.distance_m ?? Infinity)));
+    const known = sorted.filter(p => p.distance_m != null);
+    const card = p => {
+      const label = (p.types || []).map(t => stayKinds[t]).find(Boolean);
+      const away = sight && Number.isFinite(p.latitude) ? meters(p, sight) : null;
+      const reason = p.rank_note || (known.length > 1 && p === known[0] && !p.nearby ? 'Gần trung tâm nhất trong danh sách'
+        : p.distance_m != null && p.distance_m <= 1000 ? `Cách trung tâm ${distanceText(p.distance_m)}, tiện đi bộ`
+        : away != null && away <= 1500 ? `Gần ${sight.name}, điểm tham quan đầu tiên của ngày 1`
+        : p.price_level && levelStyle[p.price_level] === style ? `Mức giá hợp với mức chi tiêu ${(styles[style]||'').toLowerCase()} của chuyến` : '');
+      const facts = [
+        p.distance_m != null ? `Cách trung tâm khoảng ${distanceText(p.distance_m)}` : '',
+        away != null ? `Cách ${esc(sight.name)} khoảng ${distanceText(away)}` : '',
+        p.nearby ? 'Ở xa trung tâm hơn, ngoài khu vực tìm ban đầu' : '',
+        p.area ? `Khu vực: ${esc(p.area)}` : '',
+        p.wifi === true ? 'Có wifi' : p.wifi === false ? 'Không có wifi' : '',
+        p.wheelchair === 'yes' ? 'Có lối đi cho xe lăn' : p.wheelchair === 'limited' ? 'Lối đi cho xe lăn hạn chế' : p.wheelchair === 'no' ? 'Không có lối đi cho xe lăn' : '',
+      ].filter(Boolean);
+      const map = p.maps_url && /^https:\/\//.test(p.maps_url) ? p.maps_url : Number.isFinite(p.latitude) ? `https://www.openstreetmap.org/?mlat=${p.latitude}&mlon=${p.longitude}#map=17/${p.latitude}/${p.longitude}` : '';
+      const site = p.website_url && /^https:\/\//.test(p.website_url) ? p.website_url : '';
+      return `<article class="api-card tm-stay">${photo(p)}<div class="tm-stay-tags">${label ? `<span class="tm-stay-kind">${label}</span>` : ''}${p.stars ? `<span class="tm-stay-stars" title="Hạng sao theo OpenStreetMap">${'★'.repeat(Math.floor(p.stars))} ${String(p.stars).replace('.', ',')} sao</span>` : ''}</div><h3>${esc(p.name)}</h3>${stars(p)}${reason ? `<p class="tm-stay-why">${esc(reason)}</p>` : ''}${facts.length ? `<ul class="tm-stay-facts">${facts.map(f => `<li>${f}</li>`).join('')}</ul>` : ''}${p.address ? `<p class="api-meta tm-stay-address">${esc(p.address)}</p>` : ''}${hasPrice(p) ? `<p class="tm-stay-price">${esc(price(p))}</p>` : refText ? `<p class="tm-stay-price tm-stay-estimate">${refText}</p>` : ''}<div class="tm-stay-actions"><a class="button dark tm-stay-book" href="${esc(bookingLink(p, request))}" target="_blank" rel="noopener noreferrer">Xem giá phòng&nbsp;↗</a>${map ? `${out(map)}Xem trên bản đồ&nbsp;↗</a>` : ''}${site ? `${out(site)}Website&nbsp;↗</a>` : ''}</div></article>`;
+    };
+    return `<section class="tm-stays"><h2 class="tm-section-title">Nơi ở gợi ý</h2>${intro}${known.length ? '<p class="api-meta tm-stays-order">Sắp xếp theo khoảng cách tới trung tâm, gần nhất trước.</p>' : ''}<div class="api-grid">${sorted.map(card).join('')}</div></section>`;
+  };
   const agentLabels = {places:'Tìm địa điểm chung',place_search:'Tìm theo nhu cầu',weather:'Thời tiết',recommendation:'Xếp hạng',itinerary:'Xếp lịch',budget:'Chi phí'};
   const outcomeLabels = {ok:'tìm thấy',no_results:'không thấy',failed:'lỗi nguồn'};
   // Hai mục mở rộng: 'Agent đã lên kế hoạch thế nào' và 'Agent tự kiểm tra'.
@@ -168,7 +210,7 @@
   const records = () => read('tm-plans',[]);
   const current = () => records().find(p=>p.result.request_id===(params.get('id')||read('tm-current','')));
   // Chia sẻ các hàm cho features.js và site.js.
-  window.tm = {api, render, esc, money, time, wmo, kind, photo, price, stars, hours, placeLinks, ticketSource, mapLink, link, read, save, records, session, route, params, fmtDate, dateRange, emptyState, head, loginGate, needsLogin, health, dialog, notify};
+  window.tm = {api, render, esc, money, stays, time, wmo, kind, photo, price, stars, hours, placeLinks, ticketSource, mapLink, link, read, save, records, session, route, params, fmtDate, dateRange, emptyState, head, loginGate, needsLogin, health, dialog, notify};
   // --- Bản đồ của một ngày: điểm đánh số, đường đi thật (OSRM qua máy chủ), quãng đường từng chặng ---
   // Leaflet loads only on a day page, pinned with integrity hashes; without it the timeline still works.
   const loadLeaflet = () => window.L ? Promise.resolve(window.L) : new Promise((resolve, reject) => {
@@ -386,7 +428,7 @@
     const heading=`<section class="tm-plan-hero">${photo(cover,'tm-plan-cover')}<div class="tm-plan-hero-text"><span class="tm-pill">${result.mode==='demo'?'DEMO · DỮ LIỆU GIẢ LẬP':'BẢN PHÁC THẢO · CHƯA XÁC MINH'}</span><h1>${esc(request.destination)}</h1><div class="tm-chips"><span><svg class="tm-i" aria-hidden="true"><use href="#i-calendar"></use></svg> ${esc(fmt(request.start_date))} → ${esc(fmt(request.end_date))}</span><span><svg class="tm-i" aria-hidden="true"><use href="#i-users"></use></svg> ${request.travelers} người</span><span><svg class="tm-i" aria-hidden="true"><use href="#i-wallet"></use></svg> Ngân sách ${money(request.budget_vnd)}</span>${request.travel_style?`<span>Mức ${esc((styles[request.travel_style]||'').toLowerCase())}</span>`:''}<span><svg class="tm-i" aria-hidden="true"><use href="#i-calendar"></use></svg> ${result.draft.days.length} ngày · ${result.draft.days.reduce((n,d)=>n+d.activities.length,0)} điểm</span></div></div></section>`;
     const requestId=`<p class="api-meta tm-request-id">Mã yêu cầu: ${esc(result.request_id)}</p>`;
     if(route==='plan'){
-      render(heading+`<div class="tm-plan-layout"><div class="tm-plan-main"><div id="tm-plan-account"></div><h2 class="tm-section-title">Lịch trình từng ngày</h2><div class="tm-days">${result.draft.days.map((d,i)=>{return `<article class="tm-day-card">${photo(d.activities.map(a=>places.get(a.place_id)).find(real),'tm-day-photo')}<div class="tm-day-body"><div class="tm-day-top"><span class="tm-day-label"><b>Ngày ${i+1}</b>${esc(fmt(d.date))}</span>${dayWeather(result.weather,d.date)}</div><ol class="tm-mini-timeline">${d.activities.map((a,k)=>`<li><time>${time(a.start_minute)}</time>${thumb(places.get(a.place_id))}<span>${esc(places.get(a.place_id)?.name||a.place_id)}</span></li>${freeNote(result,d,k)}`).join('')}</ol>${link(`day&id=${encodeURIComponent(result.request_id)}&day=${i}`,'Xem chi tiết ngày →','button outline tm-day-link')}</div></article>`}).join('')}</div>${stays(result.stays, request)}<div class="api-actions tm-plan-actions"><button type="button" class="button outline" id="tm-print"><svg class="tm-i" aria-hidden="true"><use href="#i-printer"></use></svg> In / lưu PDF</button>${link('create','Tạo chuyến đi mới')}${link('saved','Chuyến đi của tôi')}</div>${requestId}</div><aside class="tm-plan-side">${budget(result.budget)}${warnings([...result.warnings,...result.weather.warnings], true)}${selfCheck(result.self_check)}${planningTrace(result.planning)}</aside></div>`).querySelector('#tm-print').onclick=()=>window.print();
+      render(heading+`<div class="tm-plan-layout"><div class="tm-plan-main"><div id="tm-plan-account"></div><h2 class="tm-section-title">Lịch trình từng ngày</h2><div class="tm-days">${result.draft.days.map((d,i)=>{return `<article class="tm-day-card">${photo(d.activities.map(a=>places.get(a.place_id)).find(real),'tm-day-photo')}<div class="tm-day-body"><div class="tm-day-top"><span class="tm-day-label"><b>Ngày ${i+1}</b>${esc(fmt(d.date))}</span>${dayWeather(result.weather,d.date)}</div><ol class="tm-mini-timeline">${d.activities.map((a,k)=>`<li><time>${time(a.start_minute)}</time>${thumb(places.get(a.place_id))}<span>${esc(places.get(a.place_id)?.name||a.place_id)}</span></li>${freeNote(result,d,k)}`).join('')}</ol>${link(`day&id=${encodeURIComponent(result.request_id)}&day=${i}`,'Xem chi tiết ngày →','button outline tm-day-link')}</div></article>`}).join('')}</div>${stays(result.stays, request, result)}<div class="api-actions tm-plan-actions"><button type="button" class="button outline" id="tm-print"><svg class="tm-i" aria-hidden="true"><use href="#i-printer"></use></svg> In / lưu PDF</button>${link('create','Tạo chuyến đi mới')}${link('saved','Chuyến đi của tôi')}</div>${requestId}</div><aside class="tm-plan-side">${budget(result.budget)}${warnings([...result.warnings,...result.weather.warnings], true)}${selfCheck(result.self_check)}${planningTrace(result.planning)}</aside></div>`).querySelector('#tm-print').onclick=()=>window.print();
     } else if(day){
       const weather=result.weather.days.find(w=>w.date===day.date);
       render(heading+`<div class="api-actions">${link(`plan&id=${encodeURIComponent(result.request_id)}`,'← Tổng quan')}${result.draft.days.map((d,i)=>`<a class="button ${i===dayIndex?'dark':'outline'}" href="?view=day&id=${encodeURIComponent(result.request_id)}&day=${i}"${i===dayIndex?' aria-current="page"':''}>Ngày ${i+1}</a>`).join('')}</div><div class="tm-day-head"><h2>Ngày ${dayIndex+1} · ${esc(fmt(day.date))}</h2>${dayWeather(result.weather,day.date)}</div><section class="tm-day-map-wrap" aria-label="Bản đồ đường đi ngày ${dayIndex+1}"><div id="tm-day-map" class="tm-day-map"></div><p id="tm-route-summary" class="api-meta" role="status">Đang tải bản đồ…</p></section>`+'<ol class="tm-timeline">'+day.activities.map((a,k)=>{
