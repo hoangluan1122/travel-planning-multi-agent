@@ -272,6 +272,19 @@
     load();
   }
 
+  // Tải PDF lịch trình (cookie phiên đi kèm); lỗi như "chưa có lịch trình" hiện thành thông báo, không mở trang JSON.
+  const exportPdf = async (tripId, button) => {
+    button.disabled = true;
+    try {
+      const res = await fetch(`/api/v1/me/trips/${encodeURIComponent(tripId)}/export.pdf`, {headers: {'X-Requested-With': 'travelmate'}});
+      if (!res.ok) { const body = await res.json().catch(() => ({})); throw Error(res.status === 401 ? 'Bạn cần đăng nhập lại để xuất PDF.' : body.detail || `Máy chủ báo lỗi ${res.status}. Vui lòng thử lại.`); }
+      const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'lich-trinh.pdf';
+      const link = Object.assign(document.createElement('a'), {href: URL.createObjectURL(await res.blob()), download: name});
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    } catch (err) { tm.notify(err.message); } finally { button.disabled = false; }
+  };
+
   // Plan page: save to account / edit.
   // Trang lịch trình: nút lưu vào tài khoản / sửa lịch.
   const planBox = document.querySelector('#tm-plan-account');
@@ -281,8 +294,9 @@
     const drawBox = () => {
       if (!user()) { planBox.innerHTML = `<p class="tm-note"><a href="?view=login&next=${encodeURIComponent(location.search)}">Đăng nhập</a> để lưu chuyến đi vào tài khoản, chỉnh sửa và thêm địa điểm yêu thích.</p>`; return; }
       planBox.innerHTML = record?.trip_id
-        ? `<div class="tm-row"><span class="tm-badge approved">${record.access && record.access !== 'owner' ? 'Chuyến đi được chia sẻ' : 'Đã lưu vào tài khoản'}</span>${record.access === 'viewer' ? '<span class="api-meta">Bạn chỉ được xem chuyến đi này.</span>' : `<a class="button outline" href="?view=edit&id=${encodeURIComponent(record.trip_id)}">Chỉnh sửa lịch trình</a>`}${record.result.edited ? '<span class="api-meta">Lịch đã được bạn chỉnh sửa; chi phí đã tính lại.</span>' : ''}</div>`
+        ? `<div class="tm-row"><span class="tm-badge approved">${record.access && record.access !== 'owner' ? 'Chuyến đi được chia sẻ' : 'Đã lưu vào tài khoản'}</span>${btn('Xuất PDF', 'id="tm-export-pdf"')}${record.access === 'viewer' ? '<span class="api-meta">Bạn chỉ được xem chuyến đi này.</span>' : `<a class="button outline" href="?view=edit&id=${encodeURIComponent(record.trip_id)}">Chỉnh sửa lịch trình</a>`}${record.result.edited ? '<span class="api-meta">Lịch đã được bạn chỉnh sửa; chi phí đã tính lại.</span>' : ''}</div>`
         : `<div class="tm-row">${btn('Lưu vào tài khoản', 'id="tm-save-trip"', 'button dark')}<span class="api-meta" id="tm-save-status"></span></div>`;
+      planBox.querySelector('#tm-export-pdf')?.addEventListener('click', e => exportPdf(record.trip_id, e.currentTarget));
       planBox.querySelector('#tm-save-trip')?.addEventListener('click', async () => {
         try { const t = await api('/api/v1/me/trips', {request: record.request, result: record.result}); record.trip_id = t.id; save('tm-plans', records().map(r => r.result.request_id === id ? record : r)); drawBox(); }
         catch (err) { planBox.querySelector('#tm-save-status').textContent = err.message; }

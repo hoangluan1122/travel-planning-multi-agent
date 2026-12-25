@@ -553,6 +553,11 @@ class Store:
     # --- trip sharing (ReBAC: who is related to a trip, and how) ----------------------------
 
     # Những gì phân quyền cần biết về một chuyến đi: chủ, ngày kết thúc, ai được chia sẻ với vai trò gì.
+    # Ghi nhật ký mỗi lượt xuất PDF (ai, chuyến nào), như các thao tác tài khoản khác.
+    def log_export(self, actor_id, trip_id):
+        with closing(self.connect()) as db, db:
+            self.audit(db, actor_id, "export_pdf", trip_id)
+
     def trip_access(self, trip_id):
         """{owner_id, end_date, shares: {user_id: role}} for app/trust/policy.py; 404 if no such trip."""
         with closing(self.connect()) as db:
