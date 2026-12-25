@@ -41,6 +41,7 @@ from app.core.models import (
 )
 from app.memory.store import StoreError
 from app.trust.policy import Resource, Subject, authorize, require
+from app.trust.trip_pdf import EmptyTrip, pdf_filename, trip_pdf
 
 logger = logging.getLogger(__name__)
 SESSION_COOKIE = "tm_session"
@@ -460,6 +461,19 @@ def create_accounts_router(store, settings, mailer=None):
                       budget=budget.model_dump(mode="json"), self_check=report.model_dump(mode="json"), edited=True,
                       user_costs=[c.model_dump() for c in costs])
         return await run(store.update_trip, owner, trip_id, data.title, result, request) | {"access": relation}
+
+    # Xuất PDF: ai xem được chuyến (trip:read) thì xuất được; người khác nhận đúng câu trả lời như khi xem.
+    @router.get("/me/trips/{trip_id}/export.pdf")
+    async def export_trip(trip_id: str, user=Depends(current_user)):
+        access, _ = await trip_guard(user, trip_id, "trip:read")
+        trip = await run(store.trip, access["owner_id"], trip_id)
+        try:
+            content = await asyncio.to_thread(trip_pdf, trip)
+        except EmptyTrip as exc:
+            raise HTTPException(409, str(exc)) from None
+        await run(store.log_export, user["id"], trip_id)
+        return Response(content, media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{pdf_filename(trip)}"'})
 
     @router.delete("/me/trips/{trip_id}")
     async def delete_trip(trip_id: str, user=Depends(current_user)):
