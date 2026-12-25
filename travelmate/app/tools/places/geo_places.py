@@ -26,7 +26,14 @@ from pydantic import Field
 
 from app.core.base import AgentError
 from app.core.models import Model, Place
-from app.tools.places.osm_places import ATTRIBUTION, display_name, distance_m, normalized, safe_web_url
+from app.tools.places.osm_places import (
+    ATTRIBUTION,
+    display_name,
+    distance_m,
+    normalized,
+    safe_web_url,
+    stay_tags,
+)
 from app.tools.places.vietnam_regions import load_catalog, name_key
 
 logger = logging.getLogger(__name__)
@@ -964,6 +971,7 @@ class GeoPlaceService:
         phone = extra.get("phone") or extra.get("contact:phone")
         if not isinstance(phone, str):
             phone = None
+        lodging = stay_tags(extra, props.get("district")) if category == "hotel" else {}
         place = Place(
             id=f"osm:{kind}/{identity}",
             name=display_name(name, props.get("extra") or {}),
@@ -978,7 +986,8 @@ class GeoPlaceService:
             coordinate_kind="point" if kind == "node" else "geometry_center",
             website_url=website,
             opening_hours_raw=opening,
-            field_sources={field: url for field in ["name", "latitude", "longitude", "types"]}
+            **lodging,
+            field_sources={field: url for field in ["name", "latitude", "longitude", "types", *lodging]}
             | ({"address": url} if address else {})
             | ({"website_url": url} if website else {})
             | ({"opening_hours_raw": url} if opening else {}),

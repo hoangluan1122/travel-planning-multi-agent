@@ -158,3 +158,20 @@ def sample_trip(names):
             "result": {"draft": {"days": [{"date": start.isoformat(), "activities": acts}]}, "places": places,
                        "weather": {"warnings": []}, "budget": {"known_subtotal": "0", "unknown_items": [],
                                                                 "status": "incomplete"}, "warnings": []}}
+
+
+def test_the_sources_note_never_sits_alone_on_a_last_page():
+    # Round 9: as the cost list grows, the closing note (sources + export date) reaches the page end. It stays
+    # whole, under the content; it never starts a nearly empty page of its own.
+    for count in range(15, 35):
+        trip = sample_trip(["Đại Nội", "Chùa Thiên Mụ", "Bún bò Huế", "Lăng Tự Đức"])
+        trip["result"]["budget"]["unknown_items"] = [f"Chi phí tại địa điểm số {i} (2027-01-01)" for i in range(count)]
+        pages = PdfReader(io.BytesIO(trip_pdf(trip))).pages
+        last = nfc(pages[-1].extract_text())
+        assert "Nguồn" in last and "Xuất ngày" in last, count
+        assert len(pages) == 1 or "Chi phí tại" in last, (count, last[:80])
+
+
+def test_old_saved_trips_print_known_names_with_accents():
+    text, _ = text_of(trip_pdf(sample_trip(["Lang Khai Dinh", "Chùa Thiên Mụ", "Bún bò Huế", "Tomb of Tu Duc"])))
+    assert "Lăng Khải Định" in nfc(text) and "Tomb of Tự Đức" in nfc(text)

@@ -52,6 +52,12 @@ ACCENTED_PHRASES = {
     "dan da": "Dân Dã", "lien hoa": "Liên Hoa", "hung vuong inn": "Hùng Vương Inn", "hung vuong": "Hùng Vương",
     "vinpearl hue": "Vinpearl Huế",
 }
+# Lăng vua ở Huế, tên viết đúng như bảng giá vé có nguồn (app/data/ticket_prices.json): tên hai chữ chỉ có một cách
+# đọc. "Lang" đi kèm tên vua là "Lăng" (lăng tẩm), không phải "Làng".
+ROYAL_TOMBS = {"khai dinh": "Khải Định", "tu duc": "Tự Đức", "minh mang": "Minh Mạng", "thieu tri": "Thiệu Trị",
+               "dong khanh": "Đồng Khánh", "gia long": "Gia Long"}
+ACCENTED_PHRASES |= {"dai noi": "Đại Nội"} | {k: v for k, v in ROYAL_TOMBS.items() if k != "gia long"} | {
+    f"lang {k}": f"Lăng {v}" for k, v in ROYAL_TOMBS.items()}
 # Tên riêng đã biết mà nguồn ghi sai dấu (không chỉ thiếu dấu): sửa cả khi các từ đã mang dấu khác.
 KNOWN_NAMES = {"diem phung thi": "Điềm Phùng Thị"}
 CANONICAL = {**ACCENTED_PHRASES, **KNOWN_NAMES}
@@ -132,6 +138,25 @@ def distance_m(a, b):
     dlat, dlon = lat2 - lat1, math.radians(b[1] - a[1])
     x = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
     return 6371000 * 2 * math.asin(min(1, math.sqrt(x)))
+
+
+# Thông tin thêm của một nơi ở, chỉ từ tag OSM có thật: hạng sao (stars=3, 3S), wifi (internet_access), xe lăn
+# (wheelchair) và khu vực của địa chỉ (phường/quận do Photon ghi). Tag thiếu hoặc lạ thì bỏ, không đoán.
+def stay_tags(tags, area=None):
+    out = {}
+    stars = re.fullmatch(r"\s*(\d(?:\.5)?)\s*S?\s*", str(tags.get("stars") or ""), re.IGNORECASE)
+    if stars and 0 < float(stars.group(1)) <= 7:
+        out["stars"] = float(stars.group(1))
+    access = str(tags.get("internet_access") or "").lower()
+    if access in {"wlan", "wifi", "yes"}:
+        out["wifi"] = True
+    elif access == "no":
+        out["wifi"] = False
+    if tags.get("wheelchair") in {"yes", "limited", "no"}:
+        out["wheelchair"] = tags["wheelchair"]
+    if isinstance(area, str) and area.strip():
+        out["area"] = area.strip()
+    return out
 
 
 # Chỉ nhận địa chỉ web http(s) hợp lệ.

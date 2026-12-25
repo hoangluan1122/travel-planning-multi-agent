@@ -452,3 +452,20 @@ html.ds-motion .ds-reveal.ds-in{opacity:1;translate:0 0}
   html.ds-motion .ds-reveal{opacity:1;translate:none}
   :is(#connected-view,#expanded) :is(.api-card,.tm-day-card,.tm-trip-card,.tm-empty){box-shadow:none}
 }
+
+/* Round 9: thẻ Nơi ở gợi ý. Nhãn loại hình, lý do gợi ý, các dòng thông tin, nút bấm tách riêng (đủ lớn trên điện thoại). */
+:is(#connected-view,#expanded) .tm-stay{display:flex;flex-direction:column;gap:8px}
+:is(#connected-view,#expanded) .tm-stay h3{margin:0}
+:is(#connected-view,#expanded) .tm-stay-tags{display:flex;flex-wrap:wrap;gap:6px}
+:is(#connected-view,#expanded) .tm-stay-tags:empty{display:none}
+:is(#connected-view,#expanded) .tm-stay-kind,:is(#connected-view,#expanded) .tm-stay-stars{display:inline-block;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--teal-50);color:var(--teal-700)}
+:is(#connected-view,#expanded) .tm-stay-stars{background:#FFF6E0;color:#8A5A00}
+:is(#connected-view,#expanded) .tm-stay-why{margin:0;font-weight:600;color:var(--teal-700)}
+:is(#connected-view,#expanded) .tm-stay-facts{margin:0;padding-left:18px;line-height:1.6;overflow-wrap:anywhere}
+:is(#connected-view,#expanded) .tm-stay-address{margin:0;overflow-wrap:anywhere}
+:is(#connected-view,#expanded) .tm-stay-price{margin:0}
+:is(#connected-view,#expanded) .tm-stay-estimate{font-size:14px;color:var(--muted);padding:8px 10px;border-radius:var(--ds-r-ctl);background:var(--teal-50)}
+:is(#connected-view,#expanded) .tm-stay-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:4px}
+:is(#connected-view,#expanded) .tm-stay-actions .button{min-height:44px;flex:1 1 auto;justify-content:center;text-align:center}
+:is(#connected-view,#expanded) .tm-stays-empty{padding:20px;border:1px dashed var(--teal-100);border-radius:var(--ds-r-ctl);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+:is(#connected-view,#expanded) .tm-stays-empty p{margin:0;max-width:560px}

@@ -29,10 +29,17 @@ FIXED = {
     "Điêm Phùng Thį": "Điềm Phùng Thị",  # wrong accents and a stray letter (į)
     "Hùng Vuong inn": "Hùng Vương Inn",
     "Meliá Vinpearl Hue": "Meliá Vinpearl Huế",  # the brand keeps its own spelling
+    # Royal tombs, spelled as in the sourced ticket table (app/data/ticket_prices.json).
+    "Khai Dinh Tomb": "Khải Định Tomb",
+    "Lang Khai Dinh": "Lăng Khải Định",
+    "Lăng Minh Mang": "Lăng Minh Mạng",
+    "LANG TU DUC": "Lăng Tự Đức",
+    "Lang Gia Long": "Lăng Gia Long",
+    "Dai Noi": "Đại Nội",
 }
 ALREADY_RIGHT = ["Bún bò Huế Kim Đồng", "Hoàng Thành Huế", "Cầu Trường Tiền", "Lăng Tự Đức", "Lăng Khải Định",
                  "Cà phê Muối", "Quận An Hải"]  # "Quận" is not "Quán": other accents, another name
-BRANDS = ["Hotel Saigon Morin", "The Coffee House", "Meliá Hanoi", "Vinpearl Resort", "KFC"]
+BRANDS = ["Hotel Saigon Morin", "The Coffee House", "Meliá Hanoi", "Vinpearl Resort", "KFC", "Lang Co Beach"]
 
 
 @pytest.mark.parametrize("raw,shown", FIXED.items())

@@ -16,6 +16,7 @@ from fpdf import FPDF
 from fpdf.fonts import FontFace
 
 from app.agents.rule_scheduler import kind_of
+from app.tools.places.osm_places import display_name
 from app.tools.places.place_media import plain
 
 FONTS = Path(__file__).resolve().parents[2] / "frontend" / "travelmate-ui" / "assets"
@@ -63,6 +64,11 @@ def activity_label(place, start):
 
 
 class TripPdf(FPDF):
+    spacing = 1.0  # vertical gaps; a tighter build pulls the closing note back onto the last content page
+
+    def gap(self, height):
+        self.ln(height * self.spacing)
+
     def footer(self):
         self.set_y(-12)
         self.set_font("bv", size=8)
@@ -78,13 +84,13 @@ class TripPdf(FPDF):
     def para(self, value, size=10, color=INK):
         self.set_font("bv", size=size)
         self.set_text_color(*color)
-        self.multi_cell(0, size * 0.5, text(value), new_x="LMARGIN", new_y="NEXT")
+        self.multi_cell(0, size * (0.5 if self.spacing == 1 else 0.45), text(value), new_x="LMARGIN", new_y="NEXT")
 
     def bullets(self, title, items):
         items = list(dict.fromkeys(text(i) for i in items if text(i)))  # a warning given twice is printed once
         if not items:
             return
-        self.ln(3)
+        self.gap(3)
         self.heading(title, 11, 1)
         for item in items:
             self.para(f"• {item}")
@@ -102,7 +108,8 @@ def schedule_rows(day, places, free_time):
             label = "Di chuyển" if start - last_end < 60 and not reason else "Khoảng trống"
             rows.append((f"{hhmm(last_end)}–{hhmm(start)}", label, f"{start - last_end} phút", reason))
         place = places.get(act["place_id"])
-        name = text(place["name"]) if place else "Địa điểm đã bỏ khỏi chuyến"
+        # display_name: a trip saved before a name was known to the accent table still prints it accented.
+        name = display_name(text(place["name"])) if place else "Địa điểm đã bỏ khỏi chuyến"
         note = "Ngoài bán kính tìm (lân cận)" if place and place.get("nearby") else ""
         rows.append((f"{hhmm(start)}–{hhmm(end)}", activity_label(place, start), name, note))
         last_end = end
@@ -116,10 +123,17 @@ def trip_pdf(trip, today=None):
     if not days:
         raise EmptyTrip("Chuyến đi này chưa có lịch trình chi tiết nên chưa xuất PDF được. "
                         "Hãy tạo lịch trình hoặc xếp lịch tự động rồi thử lại.")
+    # The sources note would start a page of its own: build again with tighter gaps so it fits under the
+    # content; if it still does not fit it moves whole to the next page, never split.
+    return render(trip, request, result, days, today) or render(trip, request, result, days, today, 0.4, True)
+
+
+def render(trip, request, result, days, today, spacing=1.0, last_try=False):
     places = {p["id"]: p for p in (result.get("places") or []) + (result.get("stays") or [])}
     budget = result.get("budget") or {}
 
     pdf = TripPdf(format="A4")
+    pdf.spacing = spacing
     pdf.set_title(text(trip.get("title")) or "Lịch trình TravelMate")
     pdf.set_author("TravelMate")
     pdf.add_font("bv", "", FONTS / "BeVietnamPro-Regular.ttf")
@@ -139,7 +153,7 @@ def trip_pdf(trip, today=None):
     head = FontFace(emphasis="BOLD", color=INK, fill_color=(238, 241, 231))
     for i, day in enumerate(days, 1):
         rows = schedule_rows(day, places, result.get("free_time") or [])
-        pdf.ln(5)
+        pdf.gap(5)
         if pdf.will_page_break(30):  # heading + table header + first row stay together
             pdf.add_page()
         pdf.heading(f"Ngày {i} · {day_text(day['date'])}", 12, 2)
@@ -151,7 +165,7 @@ def trip_pdf(trip, today=None):
             for row in rows:
                 table.row(row)
 
-    pdf.ln(6)
+    pdf.gap(6)
     if pdf.will_page_break(40):
         pdf.add_page()
     pdf.heading("Chi phí ước tính", 13, 2)
@@ -181,10 +195,17 @@ def trip_pdf(trip, today=None):
                                    for s in budget.get("savings") or []])
     pdf.bullets("Chưa có giá", budget.get("unknown_items") or [])
 
-    pdf.ln(6)
+    closing = [SOURCES, f"Xuất ngày {(today or date.today()):%d/%m/%Y} từ TravelMate."]
+    pdf.set_font("bv", size=8)
+    height = 2 + sum(pdf.multi_cell(0, 4, value, dry_run=True, output="HEIGHT") for value in closing)
+    pdf.gap(6)
+    if pdf.will_page_break(height):
+        if not last_try:
+            return None
+        pdf.add_page()
     pdf.set_draw_color(*LINE)
     pdf.line(pdf.l_margin, pdf.get_y(), pdf.w - pdf.r_margin, pdf.get_y())
     pdf.ln(2)
-    pdf.para(SOURCES, 8, MUTED)
-    pdf.para(f"Xuất ngày {(today or date.today()):%d/%m/%Y} từ TravelMate.", 8, MUTED)
+    for value in closing:
+        pdf.para(value, 8, MUTED)
     return bytes(pdf.output())
