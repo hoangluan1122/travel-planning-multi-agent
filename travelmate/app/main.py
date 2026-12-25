@@ -18,6 +18,7 @@ import asyncio
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.agents.plan_jobs import PlanJobs
@@ -25,6 +26,7 @@ from app.api.chat import create_chat_router
 from app.api.deps import ApiDeps
 from app.api.plans import create_plans_router
 from app.api.site import FRONTEND, create_site_router, security_headers
+from app.core import perf
 from app.core.telemetry import configure_telemetry
 from app.protocols.a2a import create_a2a_router
 from app.services import build_services
@@ -106,6 +108,12 @@ def create_app(settings=None, orchestrator=None, provider=None, chat=None, store
 
     # Thêm header bảo mật cho mọi phản hồi.
     app.middleware("http")(security_headers)
+    # Nén HTML/CSS/JS/JSON từ 1 KB trở lên khi trình duyệt nhận gzip (Render không có Caddy nén hộ).
+    app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
+    # Đo thời gian từng chặng (SQL, API ngoài, LLM) cho mỗi yêu cầu: log + header Server-Timing. Đặt ngoài
+    # cùng để tính cả các middleware khác.
+    perf.instrument_httpx()
+    app.middleware("http")(perf.middleware)
     # Phục vụ file tĩnh của giao diện (JS, CSS, ảnh, font) tại /ui/.
     app.mount("/ui", StaticFiles(directory=FRONTEND), name="ui")
     return app

@@ -155,9 +155,13 @@ def create_site_router(deps: ApiDeps):
 async def security_headers(request, call_next):
     """HTTP middleware: hardening headers for a public site, and no stale UI files."""
     response = await call_next(request)
-    # Make browsers revalidate UI files (ETag) so a restarted server never runs stale JS.
+    # Make browsers revalidate UI files (ETag) so a restarted server never runs stale JS. Fonts and photos in
+    # assets/ never change in place (a new file gets a new name): kept 7 days without asking again.
     if request.url.path.startswith("/ui/"):
-        response.headers["Cache-Control"] = "no-cache"
+        immutable = "/assets/" in request.url.path and response.status_code == 200
+        response.headers["Cache-Control"] = "public, max-age=604800" if immutable else "no-cache"
+    elif request.url.path.startswith("/api/"):  # per-user data: never kept by a shared cache or proxy
+        response.headers.setdefault("Cache-Control", "no-store")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("X-Frame-Options", "DENY")

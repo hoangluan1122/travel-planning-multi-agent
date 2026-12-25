@@ -17,7 +17,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, ValidationError, field_validator, model_validator
 
@@ -25,6 +25,7 @@ from app.agents.budget import BudgetAgent
 from app.agents.day_route import shorten_routes
 from app.agents.rule_scheduler import rule_draft
 from app.agents.self_check import review_draft
+from app.core import perf
 from app.core.models import (
     BudgetInput,
     Context,
@@ -39,7 +40,7 @@ from app.core.models import (
     UserCost,
     WeatherResult,
 )
-from app.memory.store import StoreError
+from app.memory.store import LIST_MAX, TRIPS_PAGE, TRIPS_PAGE_MAX, StoreError, token_hash
 from app.trust.policy import Resource, Subject, authorize, require
 from app.trust.trip_pdf import EmptyTrip, pdf_filename, trip_pdf
 
@@ -58,7 +59,7 @@ async def session_from(request, credentials, store):
     is SameSite=Strict as well, so a forged form post cannot act as the user (CSRF).
     """
     if credentials is not None:
-        user = await asyncio.to_thread(store.user_for_token, credentials.credentials)
+        user = await user_once(store, credentials.credentials)
         if user is not None:
             return user, credentials.credentials
     token = request.cookies.get(SESSION_COOKIE)
@@ -66,8 +67,15 @@ async def session_from(request, credentials, store):
         return None, None
     if request.method not in SAFE_METHODS and request.headers.get("X-Requested-With") != "travelmate":
         return None, None
-    user = await asyncio.to_thread(store.user_for_token, token)
+    user = await user_once(store, token)
     return (user, token) if user else (None, None)
+
+
+# Một yêu cầu có thể hỏi "ai đang gọi" nhiều lần (kiểm tra quyền, hạn mức, chủ job): chỉ đọc cơ sở dữ liệu
+# một lần cho mỗi token trong yêu cầu đó; yêu cầu sau đọc lại (đăng xuất, khoá tài khoản có hiệu lực ngay).
+async def user_once(store, token):
+    return await perf.memo(("session", token_hash(token)),
+                           lambda: asyncio.to_thread(store.user_for_token, token))
 
 
 # Cookie phiên: HttpOnly (JavaScript không đọc được), 30 ngày, Secure khi chạy HTTPS.
@@ -287,7 +295,7 @@ def create_accounts_router(store, settings, mailer=None):
     # được xem mà không được làm việc khác thì nhận 403.
     async def trip_guard(user, trip_id, action):
         """(trip access attributes, the user's relation: owner/editor/viewer) after policy checks."""
-        access = await run(store.trip_access, trip_id)
+        access = await perf.memo(("trip_access", trip_id), lambda: run(store.trip_access, trip_id))
         subject, resource = Subject.of(user), Resource("trip", access)
         require(subject, "trip:read", resource, hide=True, message="Không tìm thấy chuyến đi.")
         if action != "trip:read":
@@ -384,10 +392,15 @@ def create_accounts_router(store, settings, mailer=None):
     # --- trips ---------------------------------------------------------------------------
 
     # --- Chuyến đi đã lưu ---
+    # Chuyến của mình rồi chuyến được chia sẻ, mới nhất trước; tối đa `limit` (mặc định 100, trần 200). Còn
+    # nữa thì header X-Next-Cursor cho trang sau (?cursor=...).
     @router.get("/me/trips")
-    async def my_trips(user=Depends(current_user)):
-        own = [t | {"access": "owner"} for t in await run(store.trips, user["id"])]
-        return own + await run(store.shared_trips, user["id"])
+    async def my_trips(response: Response, user=Depends(current_user),
+                       limit: int = Query(TRIPS_PAGE, ge=1, le=TRIPS_PAGE_MAX), cursor: str | None = None):
+        page, following = await run(store.trip_list, user["id"], limit, cursor)
+        if following:
+            response.headers["X-Next-Cursor"] = following
+        return page
 
     @router.post("/me/trips")
     async def save_trip(data: TripSave, user=Depends(current_user)):
@@ -523,7 +536,7 @@ def create_accounts_router(store, settings, mailer=None):
     # --- Yêu thích, trang địa điểm, đánh giá ---
     @router.get("/me/favorites")
     async def favorites(user=Depends(current_user)):
-        return await run(store.favorites, user["id"])
+        return await run(store.favorites, user["id"], LIST_MAX)
 
     @router.put("/me/favorites/{place_id:path}")
     async def add_favorite(place_id: str, user=Depends(current_user)):

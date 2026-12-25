@@ -16,10 +16,15 @@ Jobs live in this process's memory: one web process (Render free) is the deploym
 
 import asyncio
 import contextvars
+import logging
 import time
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
+
+from app.core import perf
+
+logger = logging.getLogger(__name__)
 
 # Biến ngữ cảnh: mỗi task asyncio có giá trị riêng, nên report() biết đang báo cho job nào mà không cần
 # truyền tham số qua mọi agent.
@@ -61,6 +66,7 @@ class PlanJob:
     error: str | None = None
     error_status: int | None = None
     trip_id: str | None = None
+    stats: dict | None = None  # when finished: ms and counts of SQL, outside HTTP and LLM calls
     task: asyncio.Task | None = field(default=None, repr=False)
 
     # Cập nhật bước; job đã xong thì bỏ qua.
@@ -87,6 +93,7 @@ class PlanJob:
             "trip_id": self.trip_id,
             "error": self.error,
             "error_status": self.error_status,
+            "stats": self.stats,
         }
 
 
@@ -135,6 +142,7 @@ class PlanJobs:
     # Gắn biến tiến độ cho task, chạy công việc, ghi lỗi nếu có.
     async def _run(self, job, work):
         _PROGRESS.set(job.update)  # this task's own context: inner tasks inherit it
+        counters = perf.begin()  # counted apart from the request that started the job
         try:
             await work(job)
             if job.status == "running":
@@ -146,3 +154,5 @@ class PlanJobs:
             job.fail(502, "Chưa tạo được lịch trình. Vui lòng thử lại.")
         finally:
             job.task = None
+            job.stats = counters.stats()
+            logger.info("perf job=plan status=%s ms=%.0f %s", job.status, counters.elapsed_ms(), counters.summary())

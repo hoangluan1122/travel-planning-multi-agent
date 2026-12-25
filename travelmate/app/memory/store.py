@@ -29,12 +29,25 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from app.core import perf
+
 logger = logging.getLogger(__name__)
 
 SESSION_TTL_S = 30 * 24 * 3600
 # PostgreSQL (Neon) ở xa máy chủ: mở kết nối mới tốn bắt tay TLS + xác thực cho mỗi câu lệnh. Giữ vài kết nối
 # rảnh để dùng lại; kết nối rảnh quá IDLE_AGE_S thì bỏ (Neon cắt kết nối rảnh, máy chủ có thể đã ngủ).
 IDLE_MAX, IDLE_AGE_S, IDLE_PING_S = 4, 60, 10
+# Danh sách chuyến đi chỉ cần số ngày và mã yêu cầu trong cột result (JSON ~70 KB mỗi chuyến): cơ sở dữ liệu
+# tự rút hai giá trị này, máy chủ không tải cả cột về. Mỗi khoá là (SQLite, PostgreSQL).
+JSON_FIELDS = {
+    "TRIP_DAYS": ("json_array_length(trips.result, '$.draft.days')",
+                  "json_array_length((trips.result::json)->'draft'->'days')"),
+    "TRIP_REQUEST_ID": ("json_extract(trips.result, '$.request_id')", "(trips.result::json)->>'request_id'"),
+}
+# Trang danh sách chuyến đi: mặc định 100, tối đa 200; trang sau đi tiếp bằng con trỏ (không OFFSET).
+TRIPS_PAGE, TRIPS_PAGE_MAX = 100, 200
+# Yêu thích và đánh giá của tôi: trả tối đa 200 mục mới nhất.
+LIST_MAX = 200
 # Danh sách địa điểm bị ẩn được đọc ở mọi lượt tìm: nhớ 30 giây (ẩn/hiện trên máy chủ này xoá ngay bản nhớ).
 HIDDEN_TTL_S = 30
 RESET_TTL_S = 30 * 60
@@ -83,6 +96,7 @@ CREATE TABLE IF NOT EXISTS reviews (
     UNIQUE (place_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS reviews_by_place ON reviews(place_id, status);
+CREATE INDEX IF NOT EXISTS reviews_by_user ON reviews(user_id, updated_at DESC);
 CREATE TABLE IF NOT EXISTS reports (
     id TEXT PRIMARY KEY, review_id TEXT NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, reason TEXT NOT NULL,
@@ -146,24 +160,41 @@ class Db:
     # SQLite dùng dấu ? cho tham số, PostgreSQL dùng %s: đổi tự động.
     def sql(self, statement):
         if self.postgres:
-            return statement.replace("?", "%s").replace("GROUP_CONCAT(", "string_agg(")
+            statement = statement.replace("?", "%s").replace("GROUP_CONCAT(", "string_agg(")
+        for token, (lite, pg) in JSON_FIELDS.items():
+            statement = statement.replace(token, pg if self.postgres else lite)
         return statement
 
     def execute(self, statement, params=()):
-        return self.conn.execute(self.sql(statement), params)
+        started = time.perf_counter()
+        try:
+            return self.conn.execute(self.sql(statement), params)
+        finally:
+            perf.add("db", started)
 
     def executemany(self, statement, rows):
-        if self.postgres:
-            with self.conn.cursor() as cursor:
-                cursor.executemany(self.sql(statement), rows)
-        else:
-            self.conn.executemany(statement, rows)
+        started = time.perf_counter()
+        try:
+            if self.postgres:
+                with self.conn.cursor() as cursor:
+                    cursor.executemany(self.sql(statement), rows)
+            else:
+                self.conn.executemany(self.sql(statement), rows)
+        finally:
+            perf.add("db", started)
 
+    # PostgreSQL chạy autocommit: câu đọc lẻ chỉ tốn một vòng mạng (không BEGIN/ROLLBACK đi kèm); khối
+    # `with db:` mở giao dịch thật (BEGIN ... COMMIT, lỗi thì ROLLBACK) như trước.
     def __enter__(self):
+        if self.postgres:
+            self._tx = self.conn.transaction()
+            self._tx.__enter__()
         return self
 
-    def __exit__(self, exc_type, *_):
-        if exc_type is None:
+    def __exit__(self, exc_type, exc, tb):
+        if self.postgres:
+            self._tx.__exit__(exc_type, exc, tb)
+        elif exc_type is None:
             self.conn.commit()
         else:
             self.conn.rollback()
@@ -243,7 +274,7 @@ class Store:
             conn = self._reused()
             if conn is None:
                 started = time.perf_counter()
-                conn = psycopg.connect(self.location, row_factory=dict_row, connect_timeout=10)
+                conn = psycopg.connect(self.location, row_factory=dict_row, connect_timeout=10, autocommit=True)
                 logger.info("db connect backend=postgresql ms=%d", (time.perf_counter() - started) * 1000)
             return Db(conn, True, self._release)
         conn = sqlite3.connect(self.location, timeout=10)
@@ -266,7 +297,6 @@ class Store:
             if idle > IDLE_PING_S:
                 try:
                     conn.execute("SELECT 1")
-                    conn.rollback()
                 except Exception:
                     conn.close()
                     continue
@@ -452,22 +482,23 @@ class Store:
     # Trang địa điểm: thông tin, điểm đánh giá, các đánh giá đã duyệt.
     def place(self, place_id, viewer=None, see_hidden=False):
         with closing(self.connect()) as db:
-            row = db.execute("SELECT * FROM places WHERE id = ?", (place_id,)).fetchone()
+            # Địa điểm, số đánh giá, điểm trung bình và "đã yêu thích" trong một câu (một vòng mạng).
+            row = db.execute(
+                "SELECT places.*, (SELECT COUNT(*) FROM reviews WHERE place_id = places.id AND status = 'approved') AS n, "
+                "(SELECT AVG(rating) FROM reviews WHERE place_id = places.id AND status = 'approved') AS avg, "
+                "(SELECT COUNT(*) FROM favorites WHERE user_id = ? AND place_id = places.id) AS favorite "
+                "FROM places WHERE places.id = ?", ((viewer or {}).get("id", ""), place_id)).fetchone()
             if row is None or (row["hidden"] and not see_hidden):
                 raise StoreError("Không tìm thấy địa điểm.", 404)
-            stats = db.execute("SELECT COUNT(*) AS n, AVG(rating) AS avg FROM reviews "
-                               "WHERE place_id = ? AND status = 'approved'", (place_id,)).fetchone()
             reviews = db.execute(
                 "SELECT reviews.*, users.name AS author FROM reviews JOIN users ON users.id = reviews.user_id "
                 "WHERE reviews.place_id = ? AND (reviews.status = 'approved' OR reviews.user_id = ?) "
                 "ORDER BY reviews.updated_at DESC LIMIT 50",
                 (place_id, (viewer or {}).get("id", ""))).fetchall()
-            favorite = bool(viewer) and db.execute(
-                "SELECT 1 FROM favorites WHERE user_id = ? AND place_id = ?", (viewer["id"], place_id)).fetchone()
         return {
             "place": json.loads(row["data"]), "hidden": bool(row["hidden"]), "admin_note": row["admin_note"],
-            "review_count": stats["n"], "average_rating": None if stats["avg"] is None else round(float(stats["avg"]), 1),
-            "reviews": [self.review_view(r, viewer) for r in reviews], "favorite": bool(favorite),
+            "review_count": row["n"], "average_rating": None if row["avg"] is None else round(float(row["avg"]), 1),
+            "reviews": [self.review_view(r, viewer) for r in reviews], "favorite": bool(viewer) and bool(row["favorite"]),
         }
 
     @staticmethod
@@ -479,11 +510,12 @@ class Store:
 
     # --- favourites --------------------------------------------------------------------------
 
-    def favorites(self, user_id):
+    def favorites(self, user_id, limit=None):
+        """Visible favourites, newest first; at most `limit` when given (the list page), all for checks."""
         with closing(self.connect()) as db:
             rows = db.execute("SELECT places.data FROM favorites JOIN places ON places.id = favorites.place_id "
-                              "WHERE favorites.user_id = ? AND places.hidden = 0 ORDER BY favorites.created_at DESC",
-                              (user_id,)).fetchall()
+                              "WHERE favorites.user_id = ? AND places.hidden = 0 ORDER BY favorites.created_at DESC"
+                              + (" LIMIT ?" if limit else ""), (user_id, limit) if limit else (user_id,)).fetchall()
         return [json.loads(r["data"]) for r in rows]
 
     def set_favorite(self, user_id, place_id, on):
@@ -507,10 +539,44 @@ class Store:
                         json.dumps(result, ensure_ascii=False), now, now))
         return self.trip(user_id, trip_id)
 
-    def trips(self, user_id):
+    def trip_list(self, user_id, limit=TRIPS_PAGE, cursor=None):
+        """(own then shared trips, newest first, at most `limit`; cursor of the next page or None).
+
+        One query whatever the number of trips. The cursor is the sort key of the last item
+        (keyset), so a later page never repeats or skips a trip the way OFFSET can.
+        """
+        limit = max(1, min(int(limit), TRIPS_PAGE_MAX))
+        after, params = "", [user_id, user_id]
+        if cursor:
+            try:
+                group, updated_at, trip_id = cursor.split(":", 2)
+                group, updated_at = int(group), float(updated_at)
+            except ValueError:
+                raise StoreError("Con trỏ trang không hợp lệ.", 422) from None
+            after = "WHERE grp > ? OR (grp = ? AND (updated_at < ? OR (updated_at = ? AND id < ?)))"
+            params += [group, group, updated_at, updated_at, trip_id]
+        columns = ("trips.id, trips.title, trips.request, trips.created_at, trips.updated_at, "
+                   "TRIP_DAYS AS days, TRIP_REQUEST_ID AS request_id")
         with closing(self.connect()) as db:
-            rows = db.execute("SELECT * FROM trips WHERE user_id = ? ORDER BY updated_at DESC", (user_id,)).fetchall()
-        return [self.trip_view(r, full=False) for r in rows]
+            rows = db.execute(
+                f"SELECT * FROM (SELECT {columns}, 0 AS grp, 'owner' AS access, NULL AS owner_name FROM trips "
+                "WHERE trips.user_id = ? "
+                f"UNION ALL SELECT {columns}, 1 AS grp, trip_shares.role AS access, users.name AS owner_name "
+                "FROM trip_shares JOIN trips ON trips.id = trip_shares.trip_id JOIN users ON users.id = trips.user_id "
+                f"WHERE trip_shares.user_id = ?) AS listed {after} ORDER BY grp, updated_at DESC, id DESC LIMIT ?",
+                (*params, limit + 1)).fetchall()
+        page = []
+        for r in rows[:limit]:
+            request = json.loads(r["request"])
+            item = {"id": r["id"], "title": r["title"], "destination": request.get("destination"),
+                    "start_date": request.get("start_date"), "end_date": request.get("end_date"),
+                    "days": r["days"] or 0, "request_id": r["request_id"], "created_at": r["created_at"],
+                    "updated_at": r["updated_at"], "access": r["access"]}
+            if r["grp"]:
+                item["owner_name"] = r["owner_name"]
+            page.append(item)
+        last = rows[limit - 1] if len(rows) > limit else None
+        return page, (f"{last['grp']}:{last['updated_at']!r}:{last['id']}" if last else None)
 
     def trip(self, user_id, trip_id):
         with closing(self.connect()) as db:
@@ -520,16 +586,12 @@ class Store:
         return self.trip_view(row)
 
     @staticmethod
-    def trip_view(row, full=True):
+    def trip_view(row):
         request, result = json.loads(row["request"]), json.loads(row["result"])
-        view = {"id": row["id"], "title": row["title"], "destination": request.get("destination"),
+        return {"id": row["id"], "title": row["title"], "destination": request.get("destination"),
                 "start_date": request.get("start_date"), "end_date": request.get("end_date"),
                 "days": len(result.get("draft", {}).get("days", [])), "request_id": result.get("request_id"),
-                "created_at": row["created_at"],
-                "updated_at": row["updated_at"]}
-        if full:
-            view.update(request=request, result=result)
-        return view
+                "created_at": row["created_at"], "updated_at": row["updated_at"], "request": request, "result": result}
 
     # Sửa tên hoặc lịch của chuyến đi; chỉ chủ sở hữu sửa được.
     def update_trip(self, user_id, trip_id, title=None, result=None, request=None):
@@ -561,12 +623,13 @@ class Store:
     def trip_access(self, trip_id):
         """{owner_id, end_date, shares: {user_id: role}} for app/trust/policy.py; 404 if no such trip."""
         with closing(self.connect()) as db:
-            row = db.execute("SELECT user_id, request FROM trips WHERE id = ?", (trip_id,)).fetchone()
-            if row is None:
-                raise StoreError("Không tìm thấy chuyến đi.", 404)
-            shares = db.execute("SELECT user_id, role FROM trip_shares WHERE trip_id = ?", (trip_id,)).fetchall()
-        return {"owner_id": row["user_id"], "end_date": json.loads(row["request"]).get("end_date"),
-                "shares": {s["user_id"]: s["role"] for s in shares}}
+            rows = db.execute(
+                "SELECT trips.user_id, trips.request, trip_shares.user_id AS share_user, trip_shares.role FROM trips "
+                "LEFT JOIN trip_shares ON trip_shares.trip_id = trips.id WHERE trips.id = ?", (trip_id,)).fetchall()
+        if not rows:
+            raise StoreError("Không tìm thấy chuyến đi.", 404)
+        return {"owner_id": rows[0]["user_id"], "end_date": json.loads(rows[0]["request"]).get("end_date"),
+                "shares": {r["share_user"]: r["role"] for r in rows if r["share_user"] is not None}}
 
     def trip_shares(self, trip_id):
         with closing(self.connect()) as db:
@@ -598,15 +661,6 @@ class Store:
             if db.execute("DELETE FROM trip_shares WHERE trip_id = ? AND user_id = ?", (trip_id, user_id)).rowcount == 0:
                 raise StoreError("Người này không được chia sẻ chuyến đi.", 404)
             self.audit(db, actor_id, "unshare_trip", f"{trip_id}:{user_id}")
-
-    # Chuyến đi người khác chia sẻ với user_id.
-    def shared_trips(self, user_id):
-        with closing(self.connect()) as db:
-            rows = db.execute(
-                "SELECT trips.*, trip_shares.role AS share_role, users.name AS owner_name FROM trip_shares "
-                "JOIN trips ON trips.id = trip_shares.trip_id JOIN users ON users.id = trips.user_id "
-                "WHERE trip_shares.user_id = ? ORDER BY trips.updated_at DESC", (user_id,)).fetchall()
-        return [self.trip_view(r, full=False) | {"access": r["share_role"], "owner_name": r["owner_name"]} for r in rows]
 
     # --- chats --------------------------------------------------------------------------------
 
@@ -667,7 +721,7 @@ class Store:
             rows = db.execute(
                 "SELECT reviews.*, users.name AS author, places.data AS place FROM reviews "
                 "JOIN users ON users.id = reviews.user_id JOIN places ON places.id = reviews.place_id "
-                "WHERE reviews.user_id = ? ORDER BY reviews.updated_at DESC", (user_id,)).fetchall()
+                "WHERE reviews.user_id = ? ORDER BY reviews.updated_at DESC LIMIT ?", (user_id, LIST_MAX)).fetchall()
         return [{**self.review_view(r, {"id": user_id}), "place_name": json.loads(r["place"])["name"]} for r in rows]
 
     # Báo cáo một đánh giá (mỗi người một lần, không tự báo cáo đánh giá của mình); admin xem trong hàng chờ
