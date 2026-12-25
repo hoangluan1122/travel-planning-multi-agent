@@ -9,8 +9,10 @@ provider itself: `HidingProvider(CachingProvider(OpenDataProvider(), store, "ope
 
 import asyncio
 import logging
+import random
 import time
 import unicodedata
+import zlib
 from collections import OrderedDict
 
 from app.core.models import PlaceResult
@@ -37,6 +39,9 @@ SEARCH_LIMIT = 20
 STALE_ON_ERROR_S = 7 * 24 * 3600
 STALE_NOTE = "Nguồn bản đồ đang bận nên lịch trình dùng danh sách địa điểm đã lưu"
 MEMORY_ENTRIES = 512
+# Điểm đến không có thật: nhớ câu trả lời "không tìm thấy" 10 phút (±10%), để gõ lại hay bấm lại không gọi
+# Photon/Nominatim lần nữa (chống xuyên cache). Ngắn, vì bản đồ OSM có thể được bổ sung.
+MISSING_TTL_S = 10 * 60
 
 
 def norm(text):
@@ -46,6 +51,17 @@ def norm(text):
 def place_key(destination):
     """"Huế", "Hue", " hue " -> "hue": one cache entry whatever the accents, case or spaces."""
     return plain(destination)
+
+
+def spread(seconds, key):
+    """seconds ±10%, the same for one key: entries saved together do not all expire together."""
+    return seconds * (0.9 + 0.2 * (zlib.crc32(key.encode()) % 1000) / 1000)
+
+
+def not_found_error():
+    from app.tools.places.open_data_provider import DestinationNotFound
+
+    return DestinationNotFound
 
 
 def source_errors():
@@ -77,6 +93,7 @@ class CachingProvider:
         self.memory = OrderedDict()  # key -> (fetched_at epoch seconds, PlaceResult)
         self.running = {}  # key -> the one lookup in progress for it
         self.background = set()
+        self.missing = {}  # place_key(destination) -> (expires at, monotonic clock; the error message)
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
@@ -90,6 +107,22 @@ class CachingProvider:
         return f"{self.name}:v{PLACE_CACHE_VERSION}:q:" + "|".join([
             place_key(query.destination), query.category, norm(query.keyword), str(query.radius_m),
             query.location_id or ""])
+
+    # --- destinations that do not exist --------------------------------------------------------------
+
+    def check_missing(self, destination):
+        hit = self.missing.get(place_key(destination))
+        if hit is not None and hit[0] > time.monotonic():
+            raise not_found_error()(hit[1])
+
+    async def remember_missing(self, destination, lookup):
+        try:
+            return await lookup
+        except not_found_error() as exc:
+            if len(self.missing) > MEMORY_ENTRIES:
+                self.missing.clear()
+            self.missing[place_key(destination)] = (time.monotonic() + MISSING_TTL_S * random.uniform(0.9, 1.1), str(exc))
+            raise
 
     # --- the two layers ---------------------------------------------------------------------------------
 
@@ -162,14 +195,16 @@ class CachingProvider:
         started = time.perf_counter()
         key = self.search_key(query)
         full = query.model_copy(update={"limit": SEARCH_LIMIT})
+        self.check_missing(query.destination)
         hit, layer = await self.stored(key, self.stale_s)
         if hit is not None:
             fetched_at, result = hit
-            if time.time() - fetched_at > self.fresh_s:
+            if time.time() - fetched_at > spread(self.fresh_s, key):
                 self.refresh_later(key, lambda: self.fetch_search(key, full))
                 layer += "+refresh"
         else:
-            result, layer = await self.once(key, lambda: self.fetch_search(key, full)), "source"
+            lookup = self.once(key, lambda: self.fetch_search(key, full))
+            result, layer = await self.remember_missing(query.destination, lookup), "source"
         result = self.with_photos(result)
         logger.info("place_search cache=%s category=%s ms=%d", layer, query.category,
                     (time.perf_counter() - started) * 1000)
@@ -202,12 +237,14 @@ class CachingProvider:
     async def search(self, trip):
         started = time.perf_counter()
         key = self.key(trip)
+        self.check_missing(trip.destination)
         hit, layer = await self.stored(key, self.ttl_s)
         if hit is not None:
             result = hit[1]
         else:
             try:
-                result, layer = await self.once(key, lambda: self.fetch_pool(key, trip)), "source"
+                lookup = self.once(key, lambda: self.fetch_pool(key, trip))
+                result, layer = await self.remember_missing(trip.destination, lookup), "source"
             except source_errors():
                 result = await self.last_pool(key)
                 if result is None:

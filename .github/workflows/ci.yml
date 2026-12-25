@@ -65,9 +65,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the image Render deploys
-        run: docker build -t travelmate:ci travelmate
+        run: |
+          docker build -t travelmate:ci travelmate
+          docker image inspect travelmate:ci -f 'image size: {{.Size}} bytes'
       - name: Start it and check /health
         run: |
+          started=$(date +%s)
           docker run -d --name travelmate -p 8000:8000 \
             -e GOOGLE_API_KEY=ci-placeholder-not-a-key \
             -e TRAVELMATE_API_TOKEN=ci-operator-token \
@@ -76,6 +79,7 @@ jobs:
             if curl -fsS http://127.0.0.1:8000/health; then echo; break; fi
             sleep 2
           done
+          echo "healthy after $(( $(date +%s) - started )) s"
           curl -fsS http://127.0.0.1:8000/health | grep -q '"status":"ok"'
           curl -fsS http://127.0.0.1:8000/ | grep -q '<title>TravelMate'
           test "$(docker inspect -f '{{.Config.User}}' travelmate)" = "travelmate"

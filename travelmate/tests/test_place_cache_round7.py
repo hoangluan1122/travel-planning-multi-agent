@@ -156,25 +156,38 @@ def test_popular_cities_are_warmed(name):
 
 
 def test_postgres_connections_are_reused_and_bad_ones_dropped(monkeypatch):
+    from contextlib import contextmanager
+
     import app.memory.store as store_module
 
     class Conn:
         opened = 0
+        statements = []  # every round trip: a statement, BEGIN, COMMIT or ROLLBACK
 
-        def __init__(self, *_, **__):
+        def __init__(self, *_, autocommit=False, **__):
             Conn.opened += 1
             self.closed, self.status = False, store_module.psycopg.pq.TransactionStatus.IDLE
-            self.info = self
+            self.info, self.autocommit = self, autocommit
 
         @property
         def transaction_status(self):
             return self.status
 
-        def execute(self, *_):
-            self.status = store_module.psycopg.pq.TransactionStatus.INTRANS
+        def execute(self, statement, *_):
+            Conn.statements.append(statement)
+            if not self.autocommit:
+                self.status = store_module.psycopg.pq.TransactionStatus.INTRANS
             return self
 
+        @contextmanager
+        def transaction(self):
+            Conn.statements.append("BEGIN")
+            yield
+            Conn.statements.append("COMMIT")
+
         def rollback(self):
+            if self.status != store_module.psycopg.pq.TransactionStatus.IDLE:
+                Conn.statements.append("ROLLBACK")
             self.status = store_module.psycopg.pq.TransactionStatus.IDLE
 
         def commit(self):
@@ -185,11 +198,14 @@ def test_postgres_connections_are_reused_and_bad_ones_dropped(monkeypatch):
 
     monkeypatch.setattr(store_module.psycopg, "connect", Conn)
     store = Store("postgresql://example.invalid/db")  # fake driver: nothing leaves this process
+    Conn.statements.clear()
     for _ in range(5):
         db = store.connect()
         db.execute("SELECT 1")
-        db.close()  # an open read transaction is rolled back, then the connection is kept
+        db.close()  # kept for the next caller
     assert Conn.opened == 1
+    # Autocommit: a read is one round trip, with no BEGIN before it or ROLLBACK after it (Neon is far away).
+    assert Conn.statements == ["SELECT 1"] * 5
     db = store.connect()
     db.conn.closed = True  # the server dropped it
     db.close()

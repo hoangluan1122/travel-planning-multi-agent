@@ -17,9 +17,11 @@ The caller reads its accepted result after run_tool_loop returns.
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from typing import Callable
 
+from app.core import perf
 from app.core.base import AgentError
 
 logger = logging.getLogger(__name__)
@@ -132,7 +134,11 @@ async def _run_maf(client_factory, loop, context):
             self.calls += 1
             if self.calls > loop.max_llm_calls:
                 raise AgentError(loop.budget_message)
-            await call_next()
+            started = time.perf_counter()
+            try:
+                await call_next()
+            finally:
+                perf.add("llm", started)
 
     # Công cụ báo AgentError thì dừng cả vòng lặp (MAF mặc định gửi lỗi lại cho model và chạy tiếp); bài nộp
     # được chấp nhận thì kết thúc ngay.
