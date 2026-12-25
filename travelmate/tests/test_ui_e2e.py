@@ -276,6 +276,25 @@ def test_company_pages_and_contact_inbox(server, browser):
     context.close()
 
 
+def test_sound_switch_starts_off_and_is_remembered(server, browser):
+    """Click sounds (sound.js) are off until the visitor turns them on in the footer; the choice is kept."""
+    errors = []
+    context = browser.new_context()
+    page = context.new_page()
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    for view in ("home", "about", "pricing", "explore"):
+        page.goto(f"{server}?view={view}")
+        page.wait_for_selector("#tm-sound-toggle")
+    toggle = page.locator("#tm-sound-toggle")
+    assert toggle.get_attribute("aria-pressed") == "false"
+    toggle.click()
+    assert page.evaluate("localStorage.getItem('tm-sound')") == "on"
+    page.reload()
+    assert page.locator("#tm-sound-toggle").get_attribute("aria-pressed") == "true"
+    context.close()
+    assert not errors, errors
+
+
 def test_destination_box_suggests_places_without_accents(server, browser):
     errors = []
     context = browser.new_context()
