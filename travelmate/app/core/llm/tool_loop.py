@@ -38,6 +38,7 @@ class ToolLoop:
     max_llm_calls: int
     budget_message: str
     is_done: Callable[[], bool]
+    max_output_tokens: int | None = None  # Gemini maxOutputTokens for each call of this loop
 
 
 # Mã lỗi tạm thời đáng thử lại: 429 (quá hạn mức) và 5xx (máy chủ lỗi).
@@ -138,7 +139,7 @@ async def _run_maf(client_factory, loop, context):
             try:
                 await call_next()
             finally:
-                perf.add("llm", started)
+                perf.llm_call(loop.name, started, getattr(chat_context.result, "usage_details", None))
 
     # Công cụ báo AgentError thì dừng cả vòng lặp (MAF mặc định gửi lỗi lại cho model và chạy tiếp); bài nộp
     # được chấp nhận thì kết thúc ngay.
@@ -171,6 +172,7 @@ async def _run_maf(client_factory, loop, context):
         name=loop.name,
         tools=loop.tools,
         middleware=[ModelCallBudget(), FailClosedTools()],
+        default_options={"max_tokens": loop.max_output_tokens} if loop.max_output_tokens else None,
     )
     try:
         await agent.run(loop.message, session=agent.create_session(session_id=str(context.request_id)))

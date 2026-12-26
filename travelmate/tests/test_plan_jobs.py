@@ -92,18 +92,26 @@ def test_someone_else_cannot_read_a_job(tmp_path):
 
 
 def test_failures_become_a_message_and_are_not_counted(tmp_path):
-    for error, status, text in [(AgentError("Nguồn địa điểm không phản hồi"), 502, "không phản hồi"),
-                                (TimeoutError(), 504, "Quá thời gian"), (RuntimeError("boom"), 502, "Chưa tạo được")]:
+    class QuotaError(Exception):  # what google-genai raises when the free quota is used up
+        code = 429
+
+    quota = RuntimeError("model call failed")
+    quota.__cause__ = QuotaError("RESOURCE_EXHAUSTED")
+    for n, (error, status, text) in enumerate([(AgentError("Nguồn địa điểm không phản hồi"), 502, "không phản hồi"),
+                                (TimeoutError(), 504, "quá chậm"), (RuntimeError("boom"), 502, "Chưa tạo được"),
+                                (quota, 429, "hết hạn mức"),
+                                (AgentError("Planner submission budget exceeded"), 502, "Chưa tạo được")]):
         class Failing:
             async def plan(self, trip, error=error):
                 raise error
 
         with app_client(tmp_path, orchestrator=Failing(), travelmate_daily_plans=1) as (c, store):
-            headers, _ = signup(c, f"u{status}{len(text)}@example.com", "An")
+            headers, _ = signup(c, f"u{n}@example.com", "An")
             job_id = c.post("/api/v1/plans/jobs", json=trip_payload(), headers=headers).json()["job_id"]
             view = wait(c, job_id, headers)
             assert view["status"] == "failed" and view["error_status"] == status and text in view["error"]
-            assert "boom" not in view["error"]  # internal errors are not shown
+            assert "boom" not in view["error"] and "budget" not in view["error"]  # internal errors are not shown
+            assert "vẫn được giữ" in view["error"] or status == 502 and "không phản hồi" in view["error"]
             assert c.get("/api/v1/me/usage", headers=headers).json()["plan"]["used"] == 0
 
 

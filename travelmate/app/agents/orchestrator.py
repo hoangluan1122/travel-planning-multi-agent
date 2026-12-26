@@ -43,7 +43,8 @@ def validate_draft(trip, draft, places, constraints=None):
         last_end = 0
         for item in day.activities:
             if item.place_id not in known:
-                raise AgentError("Planner invented an unknown place")
+                # The id lets the model repair its draft instead of guessing again.
+                raise AgentError(f"Planner invented an unknown place: {item.place_id[:80]!r}")
             if item.start_minute < last_end:
                 raise AgentError("Planner returned overlapping activities")
             if item.place_id in daily_ids:

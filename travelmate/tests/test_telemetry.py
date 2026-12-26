@@ -75,7 +75,6 @@ async def test_maf_spans_nest_under_agent_span_and_hold_no_prompt_content(spans)
     data.trip.notes = marker
     client = ScriptedClient(
         [
-            {"name": "inspect_trip", "args": {}},
             {"name": "submit_itinerary", "args": {"draft_json": json.dumps(draft)}},
         ]
     )
@@ -95,7 +94,7 @@ async def test_maf_spans_nest_under_agent_span_and_hold_no_prompt_content(spans)
     )
     # Tool definitions (names, docstrings) are exported as gen_ai.tool.definitions; that is
     # schema, not user data. User data, tool arguments and tool results must not be.
-    assert marker not in exported  # trip notes, returned by inspect_trip
+    assert marker not in exported  # trip notes, sent as data in the user message
     assert "demo-attraction" not in exported  # place id in submit_itinerary arguments
     assert "Da Nang" not in exported  # destination in tool result
 
