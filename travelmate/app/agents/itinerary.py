@@ -8,6 +8,8 @@ from app.agents.rule_scheduler import with_meals
 from app.core.base import AgentError, BaseAgent
 from app.core.models import Activity, Day, Draft, PlannerInput
 
+NO_PLACES = "Không tìm thấy địa điểm phù hợp ở điểm đến này. Hãy kiểm tra tên điểm đến hoặc bớt yêu cầu rồi thử lại."
+
 
 class PlannerAgent(BaseAgent[PlannerInput, Draft]):
     name, input_schema, output_schema = "planner", PlannerInput, Draft
@@ -17,7 +19,7 @@ class PlannerAgent(BaseAgent[PlannerInput, Draft]):
 
     async def execute(self, data, context):
         if not data.places.places:
-            raise AgentError("No places found; change destination or criteria")
+            raise AgentError(NO_PLACES)
         if self.llm is not None:
             # The LLM places sights; breakfast, lunch and dinner frames are enforced in code.
             return with_meals(await self.llm.plan(data, context), data.places)

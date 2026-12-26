@@ -61,7 +61,6 @@ def test_gate_rejects_unexecutable_plans(mutate, error):
 def calls_for(plan):
     bad = plan_dict([("restaurant", "")])
     return [
-        {"name": "inspect_request", "args": {}},
         {"name": "submit_plan", "args": {"plan_json": json.dumps(bad)}},
         {"name": "submit_plan", "args": {"plan_json": json.dumps(plan)}},
     ]
@@ -75,7 +74,7 @@ async def test_planning_agent_repairs_a_rejected_plan_on_maf():
     client = ScriptedClient(calls_for(plan_dict([("attraction", "lăng")])))
     plan = await PlanningAgent(lambda: client).plan(TripRequest(**payload()), _ctx())
     assert plan.of("place_search")[0].inputs.category == "attraction"
-    assert client.index == 3  # stops right after acceptance
+    assert client.index == 2  # the request is in the first message: no read call; stops after acceptance
 
 
 def _ctx():

@@ -3,7 +3,7 @@ validated drafts (app/core/llm/tool_loop.py enforces the budgets and stops on ac
 
 # LLM xếp lịch từng ngày, chạy trên Microsoft Agent Framework. Chỉ bản nháp đã qua kiểm tra mới được nhận.
 
-from app.agents.itinerary_tools import PLANNER_INSTRUCTION, make_planner_tools
+from app.agents.itinerary_tools import PLANNER_INSTRUCTION, make_planner_tools, planner_message
 from app.core.base import AgentError
 from app.core.llm.tool_loop import ToolLoop, run_tool_loop
 
@@ -24,15 +24,17 @@ class MafPlanner:
 
     # Chạy vòng lặp; không có bản nháp hợp lệ thì báo lỗi.
     async def plan(self, data, context):
-        state, inspect_trip, submit_itinerary = make_planner_tools(data, context, self.max_submissions)
+        state, submit_itinerary = make_planner_tools(data, context, self.max_submissions)
         loop = ToolLoop(
             name="travelmate_planner",
             instruction=PLANNER_INSTRUCTION,
-            tools=[inspect_trip, submit_itinerary],
-            message="Plan using tools.",
+            tools=[submit_itinerary],
+            message=planner_message(data),
             max_llm_calls=self.max_llm_calls,
             budget_message="Planner model-call budget exceeded",
             is_done=lambda: state.accepted is not None,
+            # A 3-day draft is about 1,200 tokens; 14 days stay well under this.
+            max_output_tokens=8192,
         )
         await run_tool_loop(self.model_factory, loop, context)
         if state.accepted is None:

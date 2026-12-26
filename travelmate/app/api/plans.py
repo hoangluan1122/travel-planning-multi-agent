@@ -19,10 +19,31 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import ApiDeps, Credentials, log_plan_failure
+from app.core import perf
 from app.core.base import AgentError
+from app.core.llm.tool_loop import is_rate_limited, is_transient
 from app.core.models import PlaceResult, PlaceSearchRequest, PlanResponse, TripRequest
 
 logger = logging.getLogger(__name__)
+
+# Một lần tạo lịch không được treo: lượt đo chậm nhất vòng 10–11 dưới 70 giây, kể cả các lần thử lại Gemini.
+PLAN_TIMEOUT_S = 180
+SLOW_SOURCES = ("Nguồn dữ liệu (bản đồ, thời tiết hoặc Gemini) trả lời quá chậm nên đã dừng sau 3 phút. "
+                "Thông tin bạn nhập vẫn được giữ; vui lòng thử lại sau ít phút.")
+AI_QUOTA = ("Gemini đang hết hạn mức miễn phí nên chưa tạo được lịch trình. Thông tin bạn nhập vẫn được giữ; "
+            "vui lòng thử lại sau 1–2 phút.")
+
+
+# Lỗi tạo lịch -> (mã HTTP, câu tiếng Việt nói rõ nhóm nguyên nhân). Lỗi người dùng sửa được (UserError,
+# AgentError có câu tiếng Việt) giữ nguyên câu của nó.
+def failure(exc):
+    if is_rate_limited(exc):
+        return 429, AI_QUOTA
+    if is_transient(exc):
+        return 503, SLOW_SOURCES
+    if isinstance(exc, AgentError) and not str(exc).isascii():
+        return 502, str(exc)
+    return 502, "Chưa tạo được lịch trình. Thông tin bạn nhập vẫn được giữ; vui lòng thử lại sau ít phút."
 
 
 class RouteStop(BaseModel):
@@ -133,28 +154,30 @@ def create_plans_router(deps: ApiDeps, provider, orchestrator, jobs, photos=None
         # nhập. Mọi lỗi được ghi vào job thay vì ném ra ngoài.
         async def work(job):
             try:
-                plan = await orchestrator.plan(trip)
-                await deps.remember(plan.places + plan.stays)
+                async with asyncio.timeout(PLAN_TIMEOUT_S):
+                    plan = await orchestrator.plan(trip)
+                with perf.span("remember_places"):
+                    await deps.remember(plan.places + plan.stays)
                 await deps.charge(quota, "plan")
                 result = plan.model_dump(mode="json")
                 if user is not None:
                     # Báo tiến độ 'Đang lưu' cho trang.
                     job.update("saving", {})
                     try:
-                        saved = await asyncio.to_thread(
-                            store.save_trip, user["id"], trip.model_dump(mode="json"), result,
-                            f"{trip.destination} · {len(plan.draft.days)} ngày")
+                        with perf.span("save_db"):
+                            saved = await asyncio.to_thread(
+                                store.save_trip, user["id"], trip.model_dump(mode="json"), result,
+                                f"{trip.destination} · {len(plan.draft.days)} ngày")
                         job.trip_id = saved["id"]
                     except Exception as exc:  # the plan is still shown; the page can save it again
                         logger.warning("plan_job save outcome=failed error_type=%s", type(exc).__name__)
                 job.result = result
             except TimeoutError:
-                job.fail(504, "Quá thời gian xử lý. Vui lòng thử lại.")
-            except AgentError as exc:
-                job.fail(502, str(exc))
+                job.fail(504, SLOW_SOURCES)
             except Exception as exc:
-                log_plan_failure("plan_job", exc)
-                job.fail(502, "Chưa tạo được lịch trình. Vui lòng thử lại sau ít phút.")
+                if not isinstance(exc, AgentError):
+                    log_plan_failure("plan_job", exc)
+                job.fail(*failure(exc))
 
         return jobs.start(owner, work).view()
 

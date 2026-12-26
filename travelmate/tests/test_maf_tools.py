@@ -24,7 +24,6 @@ async def test_maf_runtime_repairs_invalid_tool_submission():
     invalid["days"][0]["activities"][0]["place_id"] = "hallucinated"
     client = ScriptedClient(
         [
-            {"name": "inspect_trip", "args": {}},
             {"name": "submit_itinerary", "args": {"draft_json": json.dumps(invalid)}},
             {"name": "submit_itinerary", "args": {"draft_json": json.dumps(draft)}},
         ]
@@ -33,7 +32,7 @@ async def test_maf_runtime_repairs_invalid_tool_submission():
     assert result.days[0].activities[0].place_id == "demo-attraction"
     assert any(o.get("accepted") is False for o in client.observations)
     # Acceptance ends the loop: no extra model turn after the accepted submission.
-    assert client.index == 3
+    assert client.index == 2
 
 
 @pytest.mark.asyncio
@@ -48,37 +47,34 @@ async def test_submission_budget_aborts_instead_of_feeding_error_to_model():
     data, _ = await fixture_data()
     client = ScriptedClient(
         [
-            {"name": "inspect_trip", "args": {}},
             *[{"name": "submit_itinerary", "args": {"draft_json": "{}"}}] * 4,
-            {"name": "inspect_trip", "args": {}},
         ]
     )
     with pytest.raises(AgentError, match="submission budget"):
         await MafPlanner(factory(client)).plan(data, Context())
-    assert client.index == 5
+    assert client.index == 4
 
 
 @pytest.mark.asyncio
-async def test_evidence_read_budget_aborts():
-    data, _ = await fixture_data()
-    client = ScriptedClient([{"name": "inspect_trip", "args": {}}] * 4)
-    with pytest.raises(AgentError, match="evidence-read budget"):
-        await MafPlanner(factory(client)).plan(data, Context())
-
-
-@pytest.mark.asyncio
-async def test_submission_requires_evidence_read():
+async def test_first_call_submits_with_data_in_the_message():
+    """Round 11: the trip data is in the first user message, so one call is enough to submit."""
     data, draft = await fixture_data()
+    data.trip.notes = "muốn ăn chay"
     client = ScriptedClient([{"name": "submit_itinerary", "args": {"draft_json": json.dumps(draft)}}])
-    with pytest.raises(AgentError, match="without a validated"):
-        await MafPlanner(factory(client)).plan(data, Context())
-    assert any(o.get("error") == "Call inspect_trip first." for o in client.observations)
+    result = await MafPlanner(factory(client)).plan(data, Context())
+    assert result.days[0].activities[0].place_id == "demo-attraction"
+    assert client.index == 1
+    sent = client.prompts[0]
+    assert "muốn ăn chay" in sent and "demo-attraction" in sent
+    # Only what scheduling needs: no photo links, sources or stays.
+    assert '"photo"' not in sent and '"source_url"' not in sent and '"stays"' not in sent
+    assert client.options[0]["max_tokens"] == 8192
 
 
 @pytest.mark.asyncio
 async def test_llm_call_limit_stops_loop_without_extra_call():
     data, _ = await fixture_data()
-    client = ScriptedClient([{"name": "inspect_trip", "args": {}}] * 3)
+    client = ScriptedClient([{"name": "submit_itinerary", "args": {"draft_json": "{}"}}] * 3)
     with pytest.raises(AgentError, match="model-call budget"):
         await MafPlanner(factory(client), max_llm_calls=2).plan(data, Context())
     assert client.index == 2
@@ -93,7 +89,6 @@ async def test_concurrent_requests_do_not_share_results():
             day["activities"][0]["place_id"] = place_id
         client = ScriptedClient(
             [
-                {"name": "inspect_trip", "args": {}},
                 {"name": "submit_itinerary", "args": {"draft_json": json.dumps(draft)}},
             ]
         )
@@ -111,7 +106,6 @@ async def test_planner_specialist_runs_on_maf_engine():
     data, draft = await fixture_data()
     client = ScriptedClient(
         [
-            {"name": "inspect_trip", "args": {}},
             {"name": "submit_itinerary", "args": {"draft_json": json.dumps(draft)}},
         ]
     )
@@ -136,7 +130,6 @@ def test_specialist_api_planner_engine_switch(tmp_path, monkeypatch):
         yield factory(
             ScriptedClient(
                 [
-                    {"name": "inspect_trip", "args": {}},
                     {"name": "submit_itinerary", "args": {"draft_json": json.dumps(draft)}},
                 ]
             )

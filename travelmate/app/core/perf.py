@@ -12,6 +12,7 @@ never ids, personal data, URLs with keys or prompts.
 
 import logging
 import time
+from contextlib import contextmanager
 from contextvars import ContextVar
 
 import httpx
@@ -27,6 +28,8 @@ class Perf:
         self.n = dict.fromkeys(KINDS, 0)
         self.ms = dict.fromkeys(KINDS, 0.0)
         self.memo = {}
+        self.spans = {}  # stage name -> ms (stages that run side by side overlap)
+        self.llm_calls = []  # one entry per model call: agent, ms, input/output tokens
 
     def elapsed_ms(self):
         return (time.perf_counter() - self.started) * 1000
@@ -35,7 +38,13 @@ class Perf:
         return " ".join(f"{k}={self.n[k]}/{self.ms[k]:.0f}ms" for k in KINDS)
 
     def stats(self):
-        return {"ms": round(self.elapsed_ms()), **{k: self.n[k] for k in KINDS}}
+        stats = {"ms": round(self.elapsed_ms()), **{k: self.n[k] for k in KINDS}}
+        if self.spans:
+            stats["stages"] = {k: round(v) for k, v in self.spans.items()}
+        if self.llm_calls:
+            stats["llm_calls"] = self.llm_calls
+            stats["tokens"] = {k: sum(c[k] or 0 for c in self.llm_calls) for k in ("in", "out")}
+        return stats
 
 
 def begin():
@@ -55,6 +64,34 @@ def add(kind, started):
     if perf is not None:
         perf.n[kind] += 1
         perf.ms[kind] += (time.perf_counter() - started) * 1000
+
+
+@contextmanager
+def span(name):
+    """Time one pipeline stage (several runs of the same stage add up)."""
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        perf = _current.get()
+        if perf is not None:
+            perf.spans[name] = perf.spans.get(name, 0.0) + (time.perf_counter() - started) * 1000
+
+
+async def timed(name, awaitable):
+    """await one stage under span(name), for stages that run side by side in asyncio.gather."""
+    with span(name):
+        return await awaitable
+
+
+def llm_call(agent, started, usage=None):
+    """Count one model call of `agent` with its tokens when the provider reports them."""
+    add("llm", started)
+    perf = _current.get()
+    if perf is not None:
+        usage = usage or {}
+        perf.llm_calls.append({"agent": agent, "ms": round((time.perf_counter() - started) * 1000),
+                               "in": usage.get("input_token_count"), "out": usage.get("output_token_count")})
 
 
 async def memo(key, make):

@@ -57,7 +57,6 @@ async def test_standalone_planner_uses_supplied_evidence():
     data, draft = await fixture_data()
     agent = PlannerSpecialist(
         lambda: ScriptedClient([
-                {"name": "inspect_trip", "args": {}},
                 {"name": "submit_itinerary", "args": {"draft_json": json.dumps(draft)}},
             ]
         )
@@ -82,7 +81,6 @@ async def test_planner_repairs_daily_bounds_and_visit_window():
     for day in corrected["days"]:
         day["activities"][0].update(start_minute=630, end_minute=690)
     model = ScriptedClient([
-            {"name": "inspect_trip", "args": {}},
             {"name": "submit_itinerary", "args": {"draft_json": json.dumps(draft)}},
             {"name": "submit_itinerary", "args": {"draft_json": json.dumps(corrected)}},
         ]

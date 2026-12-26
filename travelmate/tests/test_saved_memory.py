@@ -176,7 +176,7 @@ async def test_planning_never_writes_memory(tmp_path, kind):
 
 @pytest.mark.asyncio
 async def test_planner_sees_saved_memory_only_as_tool_data(tmp_path):
-    """On the LLM path, saved text arrives in inspect_trip output, not in the instruction."""
+    """On the LLM path, saved text arrives as data in the user message, not in the instruction."""
     pytest.importorskip("agent_framework")
     import json
 
@@ -191,13 +191,12 @@ async def test_planner_sees_saved_memory_only_as_tool_data(tmp_path):
     data.preferences = Preferences(interests=[injected], source="request_and_saved_memory")
     client = ScriptedClient(
         [
-            {"name": "inspect_trip", "args": {}},
             {"name": "submit_itinerary", "args": {"draft_json": json.dumps(draft)}},
         ]
     )
     await MafPlanner(lambda: client).plan(data, Context())
     assert injected not in PLANNER_INSTRUCTION
-    assert client.observations[0]["preferences"]["interests"] == [injected]
+    assert injected in client.prompts[0]
 
 
 def test_api_reads_configured_identity_memory(tmp_path):

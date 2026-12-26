@@ -42,6 +42,8 @@ MEMORY_ENTRIES = 512
 # Điểm đến không có thật: nhớ câu trả lời "không tìm thấy" 10 phút (±10%), để gõ lại hay bấm lại không gọi
 # Photon/Nominatim lần nữa (chống xuyên cache). Ngắn, vì bản đồ OSM có thể được bổ sung.
 MISSING_TTL_S = 10 * 60
+# Dự báo thời tiết theo điểm đến + ngày đi/về: Open-Meteo cập nhật theo giờ, nên 30 phút (±10%) vẫn là "mới".
+WEATHER_TTL_S = 30 * 60
 
 
 def norm(text):
@@ -94,6 +96,7 @@ class CachingProvider:
         self.running = {}  # key -> the one lookup in progress for it
         self.background = set()
         self.missing = {}  # place_key(destination) -> (expires at, monotonic clock; the error message)
+        self.weather = {}  # destination + dates -> (expires at, monotonic clock; WeatherResult)
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
@@ -123,6 +126,20 @@ class CachingProvider:
                 self.missing.clear()
             self.missing[place_key(destination)] = (time.monotonic() + MISSING_TTL_S * random.uniform(0.9, 1.1), str(exc))
             raise
+
+    # --- weather ----------------------------------------------------------------------------------------
+
+    async def forecast(self, trip):
+        key = f"{place_key(trip.destination)}|{trip.start_date}|{trip.end_date}"
+        hit = self.weather.get(key)
+        if hit is not None and hit[0] > time.monotonic():
+            return hit[1]
+        result = await self.inner.forecast(trip)
+        if getattr(result, "days", None) or getattr(result, "typical", None):  # a failed lookup is not kept: the next plan tries again
+            if len(self.weather) > MEMORY_ENTRIES:
+                self.weather.clear()
+            self.weather[key] = (time.monotonic() + spread(WEATHER_TTL_S, key), result)
+        return result
 
     # --- the two layers ---------------------------------------------------------------------------------
 

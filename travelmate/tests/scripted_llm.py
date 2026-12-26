@@ -42,9 +42,13 @@ class ScriptedClient(FunctionInvocationLayer, ChatMiddlewareLayer, BaseChatClien
         self.calls = calls
         self.index = 0
         self.observations = []
+        self.prompts = []  # user-message text the model received
+        self.options = []  # options of each call (max_tokens…)
 
     async def _inner_get_response(self, *, messages, stream, options, **kwargs):
         assert not stream
+        self.options.append(dict(options))
+        self.prompts = [c.text for m in messages if m.role == "user" for c in m.contents if c.type == "text"]
         for message in messages:
             for content in message.contents:
                 if content.type == "function_result" and content.call_id.startswith(f"r{self.index - 1}-"):
