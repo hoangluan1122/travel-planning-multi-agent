@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from app.agents.concierge import ChatRequest, ChatResponse, ChatSession
 from app.api.deps import ApiDeps, Credentials
 from app.memory.store import StoreError
+from app.tools.places.place_media import plain
 
 logger = logging.getLogger(__name__)
 
@@ -44,9 +45,21 @@ def create_chat_router(deps: ApiDeps, chat):
         planned = next((r for r in replies if r.plan is not None and r.trip is not None), None)
         if planned is None:
             return None
-        saved_trip = await asyncio.to_thread(
-            store.save_trip, owner, planned.trip.model_dump(mode="json"), planned.plan.model_dump(mode="json"),
-            f"{planned.trip.destination} · {len(planned.plan.draft.days)} ngày (Trợ lý AI)")
+        request, result = planned.trip.model_dump(mode="json"), planned.plan.model_dump(mode="json")
+        title = f"{planned.trip.destination} · {len(planned.plan.draft.days)} ngày (Trợ lý AI)"
+        if session.trip_id:
+            # An edit or a corrected detail ("thêm bữa tối ngày 2", "đi 2 người") updates the chat's trip; only another
+            # destination is a new trip.
+            try:
+                saved = await asyncio.to_thread(store.trip, owner, session.trip_id)
+                if plain(saved["request"]["destination"]) == plain(planned.trip.destination):
+                    await asyncio.to_thread(store.update_trip, owner, session.trip_id, title, result, request)
+                    return session.trip_id
+            except StoreError:
+                pass  # the user deleted that trip: save this plan as a new one
+        saved_trip = await asyncio.to_thread(store.save_trip, owner, request, result, title)
+        session.trip_id = saved_trip["id"]
+        await asyncio.to_thread(store.save_chat, owner, session.id, title, session.dump())
         return saved_trip["id"]
 
     # Một lượt chat. Agent có thể trả về nhiều câu trả lời (ví dụ chuyển từ trợ lý sang chuyên gia).

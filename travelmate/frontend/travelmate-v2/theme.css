@@ -214,6 +214,7 @@ details.api-card li .tm-i{color:var(--teal)}
 
 /* ==================== CHAT ==================== */
 .tm-chat-side{background:transparent}
+.chat-msg.bot>p{white-space:pre-line}
 .chat-msg.user{background:var(--teal);color:#fff;border-radius:20px 20px 6px 20px}
 .chat-msg.bot{background:var(--paper);border:1px solid var(--line);border-radius:6px 20px 20px 20px;box-shadow:var(--shadow-sm)}
 .chat-agent{background:var(--teal-50);color:var(--teal-700)}
