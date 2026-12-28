@@ -506,7 +506,7 @@
         state.session_id=r.session_id;
         for(const reply of (r.replies?.length?r.replies:[r.reply])){
           const m={role:'assistant',agent:reply.agent,reason:reply.reason,text:reply.text,places:reply.places,citations:reply.citations};
-          if(reply.plan&&reply.trip){save('tm-plans',[{request:reply.trip,result:reply.plan,trip_id:r.trip_id||undefined},...records()].slice(0,20));save('tm-current',reply.plan.request_id);m.plan_id=reply.plan.request_id;if(r.trip_id)m.trip_id=r.trip_id}
+          if(reply.plan&&reply.trip){save('tm-plans',[{request:reply.trip,result:reply.plan,trip_id:r.trip_id||undefined},...records().filter(x=>x.result?.request_id!==reply.plan.request_id)].slice(0,20));save('tm-current',reply.plan.request_id);m.plan_id=reply.plan.request_id;if(r.trip_id)m.trip_id=r.trip_id}
           state.messages.push(m);
         }
         loadHistory();

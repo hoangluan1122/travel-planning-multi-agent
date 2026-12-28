@@ -129,18 +129,23 @@ def test_agent_card_follows_a2a_1_0():
 
 def test_trip_details_over_two_messages_continue_one_task():
     client = a2a_client()
+    # A destination alone gets a sample plan at once (round 12); a reply that only asks still waits for input.
     first = send(client, "lên lịch trình đi Huế").json()["result"]["task"]
-    assert first["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
+    assert first["status"]["state"] == "TASK_STATE_COMPLETED"
     assert first["status"]["message"]["metadata"]["specialist"] == "trip_planner"
+    sample = next(a for a in first["artifacts"] if a["name"] == "plan")["parts"][0]
+    assert len(sample["data"]["days"]) == 3
     start = date.today() + timedelta(days=5)
     text = f"từ {start:%d/%m} đến {start + timedelta(1):%d/%m}, 2 người, 5 triệu"
-    second = send(client, text, first["contextId"], first["id"]).json()["result"]["task"]
-    assert second["id"] == first["id"] and second["status"]["state"] == "TASK_STATE_COMPLETED"
+    assert send(client, text, first["contextId"], first["id"]).json()["error"]["message"].startswith("That task is already finished")
+    second = send(client, text, first["contextId"]).json()["result"]["task"]
+    assert second["contextId"] == first["contextId"] and second["status"]["state"] == "TASK_STATE_COMPLETED"
     plan = next(a for a in second["artifacts"] if a["name"] == "plan")["parts"][0]
     assert plan["mediaType"] == "application/json" and len(plan["data"]["days"]) == 2
-    assert [m["role"] for m in second["history"]] == ["ROLE_USER", "ROLE_AGENT"] * 2
+    asking = send(client, "lên lịch trình").json()["result"]["task"]  # no destination yet
+    assert asking["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
     fetched = client.post("/a2a", json={"jsonrpc": "2.0", "id": 9, "method": "GetTask",
-                                        "params": {"id": first["id"], "historyLength": 1}}).json()["result"]
+                                        "params": {"id": second["id"], "historyLength": 1}}).json()["result"]
     assert len(fetched["history"]) == 1 and fetched["status"]["state"] == "TASK_STATE_COMPLETED"
 
 

@@ -1,0 +1,252 @@
+"""Edits to the itinerary being discussed in the chat, done in code (no model call).
+
+"thêm bữa tối ngày 2", "bỏ bữa sáng", "đổi bữa trưa ngày 1", "thêm Chùa Thiên Mụ vào ngày 3", "bỏ Đại Nội",
+"đổi Đại Nội sang Lăng Tự Đức ngày 2". Only the named day (or place) changes; every other activity keeps its
+place and time. A new place must come from the plan's places or a real search result whose name matches.
+"""
+
+# Sửa lịch đang bàn trong chat bằng code: chỉ đổi đúng phần được yêu cầu, địa điểm mới phải có trong dữ liệu thật.
+
+import re
+
+from app.agents.budget import BudgetAgent
+from app.agents.rule_scheduler import MEAL_FRAMES, kind_of, moved_to_gap
+from app.agents.self_check import review_draft
+from app.core.models import (
+    Activity,
+    BudgetInput,
+    Context,
+    PlaceResult,
+    PlaceSearchRequest,
+    SelfCheckReport,
+    SelfCheckRound,
+)
+from app.tools.places.place_media import plain
+
+MEALS = {"trua": 0, "toi": 1, "sang": 2}  # index into MEAL_FRAMES
+MEAL_NAMES = {0: "bữa trưa", 1: "bữa tối", 2: "bữa sáng"}
+VERB = r"(thêm|bổ sung|bỏ|xoá|xóa|đổi|thay)"
+MEAL_EDIT = re.compile(VERB + r"\s+(?:một\s+)?(?:bữa|ăn)\s*(sáng|trưa|tối)", re.I)
+DAY_PART = r"(?:\s+(?:ở|vào|trong|cho|của|khỏi)?\s*(?:ngày\s*\d{1,2}|ngày\s+(?:đầu|cuối))).*$"
+ADD = re.compile(r"(?:thêm|bổ sung)\s+(.+?)\s+(?:vào|cho|trong)\s+(?:ngày\s*\d{1,2}|ngày\s+(?:đầu|cuối))", re.I)
+REPLACE = re.compile(r"(?:đổi|thay)\s+(.+?)\s+(?:thành|sang|bằng)\s+(.+?)(?:" + DAY_PART + r"|\s*(?:giúp|nhé|nha|đi)\b.*$|$)", re.I)
+REMOVE = re.compile(r"(?:bỏ|xoá|xóa)\s+(.+?)(?:" + DAY_PART + r"|\s*(?:giúp|nhé|nha|đi)\b.*$|$)", re.I)
+DAY = re.compile(r"ngày\s*(\d{1,2})|ngày\s+(đầu|cuối)", re.I)
+FILLER = re.compile(r"\b(giúp tôi|giúp mình|giùm|nhé|nha|với|ra|khỏi lịch|trong lịch|địa điểm|điểm)\b", re.I)
+
+
+def hhmm(minute):
+    return f"{minute // 60:02d}:{minute % 60:02d}"
+
+
+def day_index(text, total):
+    """0-based day the message names, or None; out of range gives -1."""
+    match = DAY.search(text)
+    if not match:
+        return None
+    if match.group(2):
+        return 0 if match.group(2).casefold() == "đầu" else total - 1
+    n = int(match.group(1))
+    return n - 1 if 1 <= n <= total else -1
+
+
+def cleaned(name):
+    return FILLER.sub(" ", name).strip(" ,.!?\"“”'") if name else ""
+
+
+def parse(text):
+    """The edit a message asks for, or None: (kind, details)."""
+    if m := MEAL_EDIT.search(text):
+        verb = plain(m.group(1))
+        action = "add" if verb.startswith(("them", "bo sung")) else "change" if verb in ("doi", "thay") else "remove"
+        return "meal", {"action": action, "meal": MEALS[plain(m.group(2))]}
+    if m := ADD.search(text):
+        return "add", {"name": cleaned(m.group(1))}
+    if m := REPLACE.search(text):
+        return "replace", {"old": cleaned(m.group(1)), "new": cleaned(m.group(2))}
+    if m := REMOVE.search(text):
+        return "remove", {"name": cleaned(m.group(1))}
+    return None
+
+
+def same_name(query, name):
+    q, n = plain(query), plain(name)
+    return bool(q) and (q in n or n in q)
+
+
+def schedule_text(draft, places):
+    """Every day as 'Ngày 1 (20/12): 07:30 Quán A · 09:00 Đại Nội …' (the plan shown after a change)."""
+    names = {p.id: p.name for p in places}
+    return "\n".join(
+        f"Ngày {i + 1} ({d.date:%d/%m}): "
+        + " · ".join(f"{hhmm(a.start_minute)} {names.get(a.place_id, a.place_id)}" for a in d.activities)
+        for i, d in enumerate(draft.days))
+
+
+class ChatEditor:
+    """Applies one parsed edit to a plan; returns (new plan or None, Vietnamese message)."""
+
+    def __init__(self, provider):
+        self.provider = provider
+
+    async def apply(self, text, plan, trip):
+        edit = parse(text)
+        if edit is None:
+            return None, HELP
+        kind, info = edit
+        draft = plan.draft.model_copy(deep=True)
+        places = list(plan.places)
+        index = day_index(text, len(draft.days))
+        if index == -1:
+            return None, f"Lịch chỉ có {len(draft.days)} ngày; bạn chọn ngày từ 1 đến {len(draft.days)} nhé."
+        days = [index] if index is not None else range(len(draft.days))
+        if kind == "meal":
+            done = [await self.meal(draft, places, trip, i, info) for i in days]
+            changed = [m for m in done if m and not m.startswith("!")]
+            notes = [m.lstrip("!") for m in done if m]
+            if not changed:
+                return None, " ".join(notes) or "Không có gì để đổi."
+            message = " ".join(notes)
+        else:
+            if kind in ("add",) and index is None:
+                return None, "Bạn muốn thêm vào ngày nào? Ví dụ: “thêm Chùa Thiên Mụ vào ngày 2”."
+            message = await getattr(self, kind)(draft, places, trip, list(days), info)
+            if message.startswith("!"):
+                return None, message[1:]
+        for day in draft.days:
+            day.activities.sort(key=lambda a: a.start_minute)
+        new_plan = await self.recheck(plan, trip, draft, places)
+        untouched = " Các ngày khác giữ nguyên." if index is not None and len(draft.days) > 1 else ""
+        return new_plan, f"{message}{untouched}\n{schedule_text(draft, new_plan.places)}"
+
+    # --- one edit each ------------------------------------------------------------------------------
+
+    async def meal(self, draft, places, trip, i, info):
+        start, end, low, high = MEAL_FRAMES[info["meal"]]
+        label, day = MEAL_NAMES[info["meal"]], draft.days[i]
+        by_id = {p.id: p for p in places}
+
+        def is_meal(a):
+            return a.place_id in by_id and kind_of(by_id[a.place_id]) == "meal"
+
+        current = next((a for a in day.activities if is_meal(a) and low <= a.start_minute <= high), None)
+        where = f"Ngày {i + 1}"
+        if info["action"] == "add" and current is not None:
+            return f"!{where} đã có {label} lúc {hhmm(current.start_minute)} ở {by_id[current.place_id].name}."
+        if info["action"] == "remove":
+            if current is None:
+                return f"!{where} không có {label}."
+            day.activities.remove(current)
+            return f"Đã bỏ {label} ngày {i + 1} ({by_id[current.place_id].name})."
+        if current is not None:  # change: same time, another restaurant
+            start, end = current.start_minute, current.end_minute
+            day.activities.remove(current)
+        place = await self.restaurant(draft, places, trip, i, exclude={current.place_id} if current else set())
+        if place is None:
+            if current is not None:
+                day.activities.append(current)
+            return f"!Mình không tìm thấy quán ăn thật nào khác ở {trip.destination} trong dữ liệu cho {label} ngày {i + 1}."
+        dropped = self.insert(day, Activity(place_id=place.id, start_minute=start, end_minute=end), by_id | {place.id: place})
+        verb = "Đã đổi" if current is not None else "Đã thêm"
+        return f"{verb} {label} ngày {i + 1}: {hhmm(start)} {place.name}.{dropped}"
+
+    async def add(self, draft, places, trip, days, info):
+        place = await self.find(info["name"], places, trip)
+        if place is None:
+            return f"!Mình không tìm thấy “{info['name']}” ở {trip.destination} trong dữ liệu, nên chưa thêm (mình không tự đặt tên địa điểm)."
+        day, i = draft.days[days[0]], days[0]
+        if any(a.place_id == place.id for a in day.activities):
+            return f"!{place.name} đã có trong ngày {i + 1}."
+        length = 60 if kind_of(place) in ("meal", "cafe") else 90
+        slot = moved_to_gap(Activity(place_id=place.id, start_minute=0, end_minute=length), day.activities)
+        if slot is None:
+            return f"!Ngày {i + 1} đã kín lịch; bạn bỏ bớt một điểm rồi thêm {place.name} nhé."
+        day.activities.append(slot)
+        return f"Đã thêm {place.name} vào ngày {i + 1} lúc {hhmm(slot.start_minute)}."
+
+    async def remove(self, draft, places, trip, days, info):
+        names = {p.id: p.name for p in places}
+        hits = [(i, a) for i in days for a in draft.days[i].activities if same_name(info["name"], names.get(a.place_id, ""))]
+        if not hits:
+            return f"!Lịch hiện tại không có “{info['name']}”."
+        for i, a in hits:
+            draft.days[i].activities.remove(a)
+        where = ", ".join(sorted({f"ngày {i + 1}" for i, _ in hits}))
+        return f"Đã bỏ {names[hits[0][1].place_id]} ({where})."
+
+    async def replace(self, draft, places, trip, days, info):
+        names = {p.id: p.name for p in places}
+        hits = [(i, a) for i in days for a in draft.days[i].activities if same_name(info["old"], names.get(a.place_id, ""))]
+        if not hits:
+            return f"!Lịch hiện tại không có “{info['old']}”."
+        place = await self.find(info["new"], places, trip)
+        if place is None:
+            return f"!Mình không tìm thấy “{info['new']}” ở {trip.destination} trong dữ liệu, nên giữ nguyên {names[hits[0][1].place_id]}."
+        for i, a in hits:
+            if any(x.place_id == place.id for x in draft.days[i].activities):
+                return f"!{place.name} đã có trong ngày {i + 1}."
+            a.place_id = place.id
+        old = names[hits[0][1].place_id] if hits[0][1].place_id in names else info["old"]
+        return f"Đã đổi {old} sang {place.name}, giữ nguyên giờ."
+
+    # --- helpers --------------------------------------------------------------------------------------
+
+    @staticmethod
+    def insert(day, activity, by_id):
+        """Put the activity in; whatever overlaps moves to the day's first free gap (or is dropped, and said)."""
+        overlapping = [a for a in day.activities if not (a.end_minute <= activity.start_minute or a.start_minute >= activity.end_minute)]
+        day.activities = [a for a in day.activities if a not in overlapping] + [activity]
+        lost = []
+        for a in overlapping:
+            moved = moved_to_gap(a, day.activities)
+            if moved is None:
+                lost.append(by_id[a.place_id].name if a.place_id in by_id else a.place_id)
+            else:
+                day.activities.append(moved)
+        return f" Không còn chỗ cho {', '.join(lost)} nên đã bỏ." if lost else ""
+
+    async def restaurant(self, draft, places, trip, i, exclude):
+        """A restaurant from the plan's places not eaten at yet on the trip (else not today), else a real search hit."""
+        eaten = {a.place_id for d in draft.days for a in d.activities} | exclude
+        today = {a.place_id for a in draft.days[i].activities} | exclude
+        meals = [p for p in places if kind_of(p) == "meal"]
+        pick = next((p for p in meals if p.id not in eaten), None)
+        if pick is None:
+            result = await self.provider.search_places(PlaceSearchRequest(
+                destination=trip.destination, category="restaurant", keyword="", limit=10, radius_m=5000))
+            pick = next((p for p in result.places if p.id not in eaten and kind_of(p) == "meal"), None)
+            if pick is not None:
+                places.append(pick)
+        return pick or next((p for p in meals if p.id not in today), None)
+
+    async def find(self, name, places, trip):
+        """A real place named like the request: from the plan first, then from a search (name must match)."""
+        if not name:
+            return None
+        known = next((p for p in places if same_name(name, p.name)), None)
+        if known is not None:
+            return known
+        for category in ("attraction", "restaurant"):
+            result = await self.provider.search_places(PlaceSearchRequest(
+                destination=trip.destination, category=category, keyword=name, limit=5, radius_m=10000))
+            hit = next((p for p in result.places if same_name(name, p.name)), None)
+            if hit is not None:
+                places.append(hit)
+                return hit
+        return None
+
+    @staticmethod
+    async def recheck(plan, trip, draft, places):
+        """The edited plan with its cost and self-check recomputed, like a manual edit of a saved trip."""
+        used = {a.place_id for d in draft.days for a in d.activities}
+        kept = [p for p in places if p.id in used or p in plan.places]
+        budget = await BudgetAgent().execute(BudgetInput.model_construct(
+            trip=trip, draft=draft, places=PlaceResult(places=kept), user_costs=[], lodging_per_night_vnd=None), Context())
+        checks = review_draft(draft, PlaceResult(places=kept), plan.weather)
+        report = SelfCheckReport(rounds=[SelfCheckRound(round=1, checks=checks)],
+                                 final_passed=all(c.passed for c in checks), scheduled_by="manual")
+        return plan.model_copy(update={"draft": draft, "places": kept, "budget": budget, "self_check": report})
+
+
+HELP = ("Mình chưa rõ cần sửa gì trong lịch. Bạn có thể nói: “thêm bữa tối ngày 2”, “đổi bữa trưa ngày 1”, "
+        "“thêm Chùa Thiên Mụ vào ngày 3”, “bỏ Đại Nội”, “đổi Đại Nội sang Lăng Tự Đức”, hoặc “đổi sang Đà Nẵng”.")

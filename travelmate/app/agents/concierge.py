@@ -40,6 +40,7 @@ from typing import Literal
 from pydantic import Field, ValidationError, model_validator
 
 from app.agents.budget import BudgetAgent
+from app.agents.chat_edits import ChatEditor, parse, schedule_text
 from app.agents.guide import Citation, KnowledgeAgent, KnowledgeBase
 from app.core.base import AgentError
 from app.core.llm.tool_loop import ToolLoop, run_tool_loop
@@ -55,6 +56,7 @@ from app.core.models import (
     TripRequest,
 )
 from app.tools.places.osm_places import distance_m
+from app.tools.places.place_media import plain
 from app.tools.prices.cost_reference import STYLES
 
 logger = logging.getLogger(__name__)
@@ -230,6 +232,7 @@ class ChatSession:
         self.active_agent: str | None = None
         self.last_plan: PlanResponse | None = None
         self.last_trip: TripRequest | None = None
+        self.trip_id: str | None = None  # the saved trip a plan of this chat went to; edits update it
         self.touched = time.monotonic()
 
     # Lưu phiên chat vào cơ sở dữ liệu dạng JSON.
@@ -241,6 +244,7 @@ class ChatSession:
             "active_agent": self.active_agent,
             "last_plan": self.last_plan.model_dump(mode="json") if self.last_plan else None,
             "last_trip": self.last_trip.model_dump(mode="json") if self.last_trip else None,
+            "trip_id": self.trip_id,
         }
 
     # Dựng lại phiên chat từ cơ sở dữ liệu.
@@ -250,6 +254,7 @@ class ChatSession:
         session.messages = [ChatMessage.model_validate(m) for m in data.get("messages", [])]
         session.slots = TripSlots.model_validate(data.get("slots") or {})
         session.active_agent = data.get("active_agent")
+        session.trip_id = data.get("trip_id")
         if data.get("last_plan"):
             session.last_plan = PlanResponse.model_validate(data["last_plan"])
         if data.get("last_trip"):
@@ -306,7 +311,7 @@ CONCIERGE_INSTRUCTION = (
     "attraction|restaurant|hotel (cafés are restaurant), a short literal keyword naming only the food or kind "
     "of place such as \"chay\", \"hải sản\", \"cà phê\" or empty, destination as the city, and near: a "
     "landmark the places must be close to, e.g. 'gần Đại Nội' → near \"Đại Nội\"; never put location words "
-    "such as gần/near/quanh in keyword); trip_planner (make or change a day-by-day itinerary); budget_advisor (total trip cost "
+    "such as gần/near/quanh in keyword); trip_planner (make a day-by-day itinerary as soon as a destination is known: missing dates, travelers or budget get defaults, so never ask for them first; or change the current plan: add, remove or swap a meal or a place on a day, or move the whole plan to another destination); budget_advisor (total trip cost "
     "of the current plan, whether the budget is enough, how to save, and 'what if' questions such as a hotel "
     "price per night, more people, another spending level or another budget); weather_advisor (weather questions); guide_advisor (facts about a place or city: "
     "history, what is special, entrance fees, opening hours, getting around, travel tips, and which "
@@ -319,7 +324,8 @@ CONCIERGE_INSTRUCTION = (
     "YYYY-MM-DD (resolve words like 'cuối tuần này' or '3 ngày từ thứ Bảy' using today's date), travelers, "
     "budget_vnd as a number (5 triệu = 5000000; never a price per night or per person), interests, notes, "
     "travel_style budget|mid|high only when the user says tiết kiệm/bình dân, tầm trung or cao cấp/sang. Never invent details the user did not "
-    "give.\n"
+    "give. destination is the trip's city only: a place to add to or swap in the current plan is never a destination.\n"
+    "4b. Never reply just to ask for missing trip details: hand off to trip_planner, which plans with defaults and asks at the end.\n"
     "5. If the user is answering a question from the active agent, hand off to that same agent.\n"
     "5b. If the message asks for two or three different things (for example an itinerary and the weather), "
     "put the first in hand_off and the others in \"also\": a list of up to 2 more hand_off objects.\n"
@@ -457,7 +463,7 @@ PEOPLE = re.compile(r"(\d{1,2})\s*(?:người|khách|ng\b)", re.I)
 # A budget, not a price per night/person/day ("khách sạn 1 triệu/đêm" is not a 1 million budget).
 MILLION = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:triệu|tr\b)(?!\s*(?:/|một|mỗi|1)\s*(?:đêm|người|ngày))", re.I)
 STYLE_WORDS = [("budget", r"tiết kiệm|bình dân|giá rẻ|\brẻ\b|du lịch bụi"),
-               ("high", r"cao cấp|sang trọng|\bsang\b|[45] sao|resort"),
+               ("high", r"cao cấp|sang trọng|(?<!đổi )(?<!chuyển )(?<!qua )\bsang\b(?! (?:ngày|đà|hà|huế|sài|nha|phú|hội|vũng|quy|cần|hạ|sa|mộc|ninh|côn|tp)\b)|[45] sao|resort"),
                ("mid", r"tầm trung|vừa phải|trung bình|3 sao")]
 LODGING_PRICE = re.compile(
     r"(?:khách sạn|phòng|homestay|nhà nghỉ|chỗ ở|lưu trú|resort)\D{0,25}?(\d+(?:[.,]\d+)?)(?!\s*sao)"
@@ -536,10 +542,18 @@ def extract_slots(text):
         data["budget_vnd"] = Decimal(match.group(1).replace(",", ".")) * 1_000_000
     if style := style_in(text):
         data["travel_style"] = style
+    if interests := [label for label, pattern in INTERESTS if re.search(pattern, text, re.I)]:
+        data["interests"] = interests
     try:
         return TripSlots.model_validate(data)
     except ValidationError:
         return TripSlots()
+
+
+# "thích ăn uống" is not one: every day already has breakfast, lunch and dinner at real restaurants.
+INTERESTS = [("biển", r"\bbiển\b"), ("lịch sử", r"lịch sử|di tích|cổ kính"), ("thiên nhiên", r"thiên nhiên|núi|thác|rừng"),
+             ("cà phê", r"cà phê|cafe"), ("chụp ảnh", r"chụp ảnh|sống ảo")]
+EDIT_ASK = re.compile(r"\b(thêm|bổ sung|bỏ|xoá|xóa|đổi|thay)\b", re.I)
 
 
 SPLIT = re.compile(r"\s+(?:và|rồi|sau đó|với lại|kèm|cùng với)\s+|;|\?\s+", re.I)
@@ -550,7 +564,7 @@ def rule_decision(session, text):
     """Keyword router used without an LLM or when the concierge fails; splits compound questions."""
     slots = extract_slots(text)
     parts = [p for p in SPLIT.split(text) if p and p.strip()]
-    if WHERE_TO_GO.search(text.casefold()):
+    if WHERE_TO_GO.search(text.casefold()) or (is_trip_to_plan(text.casefold(), slots) and not asks_other(text)):
         parts = [text]  # "đi biển 3 ngày, đi đâu được?" is one question, not a plan plus a search
     if len(parts) > 1:
         hands = []
@@ -564,6 +578,13 @@ def rule_decision(session, text):
     return single_rule_decision(session, text, slots)
 
 
+# Thời tiết, thông tin địa danh, chi phí: một câu hỏi khác, dù có nhắc điểm đến và số ngày.
+def asks_other(text):
+    text = re.sub(r"thích[^,.;?!]*", " ", text.casefold())  # "thích lịch sử" is an interest, not a history question
+    return any(re.search(pattern, text) for agent, pattern in ROUTES
+               if agent in ("weather_advisor", "guide_advisor", "budget_advisor"))
+
+
 # "Ngân sách 5 triệu, đi Đà Lạt 3 ngày" names a place and a length and asks nothing about money: it wants a plan,
 # the budget is one of its details.
 def is_trip_to_plan(lowered, slots):
@@ -574,6 +595,14 @@ def is_trip_to_plan(lowered, slots):
 # Định tuyến một câu hỏi đơn theo từ khoá.
 def single_rule_decision(session, text, slots):
     lowered = text.casefold()
+    if session.last_plan is not None and EDIT_ASK.search(lowered) and (parse(text) or slots.destination):
+        # "thêm bữa tối ngày 2", "đổi sang Đà Nẵng": a change to the plan being discussed.
+        return Decision(action="hand_off", hand_off=HandOff(
+            agent="trip_planner", reason="Chuyển theo từ khoá: sửa lịch đang bàn.", slots=slots))
+    if not asks_other(lowered) and (is_trip_to_plan(lowered, slots) or (
+            slots.destination and re.search(r"gợi ý|muốn đi", lowered) and DAYS.search(lowered))):
+        return Decision(action="hand_off", hand_off=HandOff(
+            agent="trip_planner", reason="Chuyển theo từ khoá: muốn lập lịch.", slots=slots))
     if WHERE_TO_GO.search(lowered) and not (slots.destination or session.slots.destination):
         # "đi biển 3 ngày đi đâu" asks which destination, not for places in a city not chosen yet.
         return Decision(action="hand_off", hand_off=HandOff(
@@ -597,7 +626,10 @@ def single_rule_decision(session, text, slots):
                 agent=agent, reason="Chuyển theo từ khoá trong câu hỏi.", place_query=query, slots=slots,
                 period_start=start, period_end=end,
             ))
-    if session.active_agent in AGENT_LABELS and session.active_agent != "concierge":
+    nothing_new = not slots.model_dump(exclude_defaults=True)
+    if session.active_agent == "trip_planner" and session.last_plan is not None and nothing_new:
+        pass  # the plan is made and the message adds nothing to it: not a reason to plan again
+    elif session.active_agent in AGENT_LABELS and session.active_agent != "concierge":
         return Decision(action="hand_off", hand_off=HandOff(
             agent=session.active_agent, reason="Tiếp tục với chuyên gia đang trao đổi.", slots=slots,
         ))
@@ -606,6 +638,48 @@ def single_rule_decision(session, text, slots):
         "hoặc kể về một địa danh (lịch sử, giá vé, kinh nghiệm). "
         "Bạn muốn bắt đầu với việc gì?"
     ))
+
+
+DEFAULT_DAYS, DEFAULT_TRAVELERS, DEFAULT_LEAD_DAYS = 3, 2, 7
+DAILY_BUDGET = {"budget": 800_000, "mid": 1_500_000, "high": 3_000_000}  # per person per day, a rough default
+
+
+# Chuyến đi từ thông tin đã biết; ô thiếu lấy mặc định hợp lý (và nói rõ là giả định). Số ngày lấy từ câu gần
+# nhất có "N ngày", nên "đổi sang Đà Nẵng" giữ đúng số ngày đã bàn.
+def trip_with_defaults(session):
+    """(TripRequest, assumptions in Vietnamese) or (None, problem)."""
+    slots, assumed = session.slots, []
+    days = None
+    if slots.start_date and slots.end_date:
+        days = (slots.end_date - slots.start_date).days + 1
+    else:
+        for message in reversed(session.messages):
+            if message.role == "user" and (match := DAYS.search(message.text)):
+                days = min(max(int(match.group(1)), 1), 14)
+                break
+        if days is None:
+            days = DEFAULT_DAYS
+            assumed.append(f"{days} ngày")
+    start = slots.start_date
+    if start is None:
+        start = date.today() + timedelta(days=DEFAULT_LEAD_DAYS)
+        assumed.append(f"đi từ {start:%d/%m}")
+    end = slots.end_date if slots.start_date and slots.end_date else start + timedelta(days=days - 1)
+    travelers = slots.travelers
+    if travelers is None:
+        travelers = DEFAULT_TRAVELERS
+        assumed.append(f"{travelers} người")
+    style = slots.travel_style or "mid"
+    budget = slots.budget_vnd
+    if budget is None:
+        budget = Decimal(DAILY_BUDGET[style] * travelers * days)
+        assumed.append(f"ngân sách {money(budget)}")
+    try:
+        trip = TripRequest(destination=slots.destination, start_date=start, end_date=end, travelers=travelers,
+                           budget_vnd=budget, interests=slots.interests, notes=slots.notes, travel_style=style)
+    except ValidationError as exc:
+        return None, exc.errors()[0].get("msg", "thông tin chưa hợp lệ")
+    return trip, assumed
 
 
 # Câu hỏi 'nếu...thì' về chi phí: đổi số người, mức chi tiêu, ngân sách, giá phòng.
@@ -682,6 +756,7 @@ class ChatService:
         self.guide = guide or KnowledgeAgent(KnowledgeBase())
         self.timeout = timeout
         self.store = SessionStore()
+        self.editor = ChatEditor(provider)
 
     # Ưu tiên Concierge LLM; lỗi hoặc quá giờ thì dùng luật từ khoá.
     async def route(self, session, text, context):
@@ -802,43 +877,46 @@ class ChatService:
             return None
         return SimpleNamespace(name=point[0], latitude=point[1], longitude=point[2])
 
-    # Chuyên gia lịch trình: thiếu thông tin thì hỏi tiếp; đủ thì gọi orchestrator lập lịch như trang Tạo
-    # chuyến đi.
+    # Chuyên gia lịch trình: có điểm đến là lập lịch ngay; ngày, số người, ngân sách thiếu thì dùng mặc định và hỏi
+    # bổ sung ở cuối. Đã có lịch thì "thêm bữa tối ngày 2", "bỏ X" sửa đúng chỗ; đổi điểm đến thì lập lại.
     async def trip_planner(self, session, hand, context):
         slots = session.slots
-        missing = [label for value, label in [
-            (slots.destination, "điểm đến"), (slots.start_date, "ngày đi"), (slots.end_date, "ngày về"),
-            (slots.travelers, "số người"), (slots.budget_vnd, "ngân sách"),
-        ] if value in (None, "")]
-        if missing:
-            known = describe_slots(slots)
+        text = last_user_text(session)
+        plan, last = session.last_plan, session.last_trip
+        if plan is not None and last is not None:
+            edit = parse(text)
+            moved = slots.destination and plain(slots.destination) != plain(last.destination)
+            if edit and moved and edit[0] != "meal":
+                # "thêm Bà Nà vào ngày 2" named a place, not a new trip city: keep the trip where it was.
+                session.slots = slots = slots.model_copy(update={"destination": last.destination})
+                moved = False
+            if edit and not moved:
+                new_plan, message = await self.editor.apply(text, plan, last)
+                if new_plan is None:
+                    return ChatMessage(role="assistant", agent="trip_planner", text=message)
+                session.last_plan = new_plan
+                return ChatMessage(role="assistant", agent="trip_planner", plan=new_plan, trip=last, text=message)
+        if not slots.destination:
             return ChatMessage(role="assistant", agent="trip_planner", text=(
-                f"Để lập lịch, mình cần thêm: {', '.join(missing)}."
-                + (f" Mình đã ghi nhận {known}." if known else "")
-            ))
-        try:
-            trip = TripRequest(destination=slots.destination, start_date=slots.start_date, end_date=slots.end_date,
-                               travelers=slots.travelers, budget_vnd=slots.budget_vnd,
-                               interests=slots.interests, notes=slots.notes,
-                               travel_style=slots.travel_style or "mid")
-        except ValidationError as exc:
-            problem = exc.errors()[0].get("msg", "thông tin chưa hợp lệ")
+                "Bạn muốn đi đâu? Cho mình biết điểm đến (ví dụ Huế, Đà Nẵng, Đà Lạt), mình gợi ý lịch ngay."))
+        trip, assumed = trip_with_defaults(session)
+        if trip is None:
             return ChatMessage(role="assistant", agent="trip_planner",
-                               text=f"Thông tin chuyến đi chưa hợp lệ ({problem}). Bạn kiểm tra lại ngày đi giúp mình nhé.")
+                               text=f"Thông tin chuyến đi chưa hợp lệ ({assumed}). Bạn kiểm tra lại ngày đi giúp mình nhé.")
         plan = await self.orchestrator.plan(trip)
         session.last_plan, session.last_trip = plan, trip
-        names = {p.id: p.name for p in plan.places}
-        days = "; ".join(
-            f"ngày {i + 1}: " + ", ".join(names.get(a.place_id, a.place_id) for a in d.activities[:4])
-            for i, d in enumerate(plan.draft.days)
-        )
         check = ""
         if plan.self_check:
             check = (" Lịch đã tự kiểm tra và đạt mọi tiêu chí." if plan.self_check.final_passed
                      else " Lịch đã tự kiểm tra nhưng còn điểm chưa đạt, xem chi tiết trong kế hoạch.")
-        return ChatMessage(role="assistant", agent="trip_planner", plan=plan, trip=trip, text=(
-            f"Mình đã lập lịch {len(plan.draft.days)} ngày ở {trip.destination} — {days}.{check}"
-        ))
+        unmet = [w for w in plan.warnings if "gợi ý thay thế" in w or "chưa xếp" in w]
+        lines = [f"Mình gợi ý lịch {len(plan.draft.days)} ngày ở {trip.destination} "
+                 f"({trip.start_date:%d/%m}–{trip.end_date:%d/%m}, {trip.travelers} người).{check}",
+                 schedule_text(plan.draft, plan.places), *unmet]
+        if assumed:
+            lines.append(f"Mình đang tạm giả định {', '.join(assumed)}. Bạn cho mình biết thông tin thật để mình chỉnh "
+                         "lại; muốn sửa lịch thì nói ví dụ “thêm bữa tối ngày 2” hoặc “đổi sang Đà Nẵng”.")
+        return ChatMessage(role="assistant", agent="trip_planner", plan=plan, trip=trip, text="\n".join(lines)[:4000])
 
     # Chuyên gia chi phí: tính cho lịch gần nhất, và tính thử khi người dùng hỏi 'nếu...' (không sửa lịch đã
     # lưu).
