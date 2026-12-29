@@ -497,12 +497,35 @@
     const placeCard=p=>`<article class="api-card chat-place">${photo(p,'api-thumb')}<h4><a href="?view=place&id=${encodeURIComponent(p.id)}">${esc(p.name)}</a></h4>${kind(p)?`<p class="api-meta">${esc(kind(p))}</p>`:''}${openBadge(p)}<p>${esc(p.address||'')}</p><p>${esc(price(p))}</p><p>${placeLinks(p)}</p></article>`;
     const bubble=m=>m.role==='user'?`<div class="chat-msg user"><p>${esc(m.text)}</p></div>`:`<div class="tm-msg-row"><span class="tm-agent-ico" aria-hidden="true">${icons[m.agent]||'<svg class="tm-i" aria-hidden="true"><use href="#i-sparkle"></use></svg>'}</span><div class="chat-msg bot"><div class="chat-agent">${esc(badges[m.agent]||m.agent||'Trợ lý')}</div>${m.reason?`<p class="api-meta">Vì sao chọn: ${esc(m.reason)}</p>`:''}<p>${esc(m.text)}</p>${m.citations?.length?`<p class="api-meta">Nguồn: ${m.citations.filter(c=>/^https:\/\//.test(c.url)).map(c=>`<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">[${esc(c.id)}] ${esc(c.title)}</a>`).join(' · ')}</p>`:''}${m.places?.length?`<div class="api-grid chat-places">${m.places.slice(0,6).map(placeCard).join('')}</div>`:''}${m.login?`<p>${link('login&next=%3Fview%3Dchat','Đăng nhập','button dark')} ${link('signup&next=%3Fview%3Dchat','Tạo tài khoản')}</p>`:''}${m.plan_id?`<p>${m.trip_id?link(`trip&id=${encodeURIComponent(m.trip_id)}`,'Mở lịch trình (đã lưu vào Chuyến đi của tôi) →'):link(`plan&id=${encodeURIComponent(m.plan_id)}`,'Mở lịch trình đầy đủ →')}</p>`:''}</div></div>`;
     const draw=()=>{log.innerHTML=state.messages.map(bubble).join('')||`<div class="tm-chat-empty"><span class="tm-chat-logo"><svg class="tm-i" aria-hidden="true"><use href="#i-sparkle"></use></svg></span><h2>Bạn muốn đi đâu?</h2><p class="api-meta">Hỏi về địa điểm, lịch trình, chi phí hay thời tiết. Có thể hỏi nhiều việc trong một câu.</p><div class="tm-idea-grid">${ideas.slice(0,4).map(chip).join('')}</div></div>`;main.querySelector('.tm-chip-row').hidden=!state.messages.length;log.scrollTop=log.scrollHeight};
+    // Một lượt chạy nền: mã phiên về ngay (lượt lỗi vẫn giữ ngữ cảnh), rồi hỏi tiến độ mỗi 2 giây. Lỗi mạng
+    // ("Failed to fetch") thì gửi lại một lần; khi đang hỏi tiến độ thì cho mất kết nối tối đa 3 lần liền.
+    const OFFLINE='Mất kết nối tới máy chủ nên mình chưa nhận được câu trả lời. Cuộc trò chuyện vẫn được giữ; bạn gửi lại câu hỏi nhé.';
+    const wait=ms=>new Promise(r=>setTimeout(r,ms));
+    const chatTurn=async(text,label)=>{
+      let job;
+      for(let attempt=0;!job;attempt++){
+        try{job=await api('/api/v1/chat/jobs',{session_id:state.session_id,message:text})}
+        catch(e){
+          if(e.status===409&&e.jobId)job={job_id:e.jobId,status:'running'};
+          else if(e instanceof TypeError&&!attempt)await wait(2000);
+          else throw e;
+        }
+      }
+      if(job.session_id){state.session_id=job.session_id;save('tm-chat',{...state,messages:state.messages.slice(-40)})}
+      for(let misses=0;job.status==='running';){
+        await wait(2000);
+        try{job=await api(`/api/v1/chat/jobs/${encodeURIComponent(job.job_id)}`,null,undefined,'GET');misses=0;if(label&&job.stage!=='queued')label.textContent=job.stage_label}
+        catch(e){if(!(e instanceof TypeError)||++misses>3)throw e}
+      }
+      if(job.status==='failed')throw Error(job.error||OFFLINE);
+      return job.result;
+    };
     // Gửi một tin nhắn và vẽ các câu trả lời (có thể từ nhiều chuyên gia).
     const send=async text=>{
       state.messages.push({role:'user',text});draw();button.disabled=true;input.value='';
       const waiting=document.createElement('div');waiting.className='tm-typing';waiting.setAttribute('role','status');waiting.innerHTML='<i></i><i></i><i></i><small>Đang chuyển cho chuyên gia phù hợp… lập lịch có thể mất 1–2 phút</small>';log.append(waiting);log.scrollTop=log.scrollHeight;
       try{
-        const r=await api('/api/v1/chat',{session_id:state.session_id,message:text});
+        const r=await chatTurn(text,waiting.querySelector('small'));
         state.session_id=r.session_id;
         for(const reply of (r.replies?.length?r.replies:[r.reply])){
           const m={role:'assistant',agent:reply.agent,reason:reply.reason,text:reply.text,places:reply.places,citations:reply.citations};
@@ -510,7 +533,7 @@
           state.messages.push(m);
         }
         loadHistory();
-      }catch(error){state.messages.push({role:'assistant',agent:'concierge',text:error.message,login:!!error.auth})}
+      }catch(error){state.messages.push({role:'assistant',agent:'concierge',text:error instanceof TypeError?OFFLINE:error.message,login:!!error.auth})}
       finally{save('tm-chat',{...state,messages:state.messages.slice(-40)});button.disabled=false;draw();input.focus()}
     };
     form.onsubmit=e=>{e.preventDefault();const t=input.value.trim();if(t)send(t)};

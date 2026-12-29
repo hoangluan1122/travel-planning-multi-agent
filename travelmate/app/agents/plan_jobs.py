@@ -66,6 +66,7 @@ class PlanJob:
     error: str | None = None
     error_status: int | None = None
     trip_id: str | None = None
+    session_id: str | None = None  # chat jobs: the conversation, known before the answer
     stats: dict | None = None  # when finished: ms and counts of SQL, outside HTTP and LLM calls
     task: asyncio.Task | None = field(default=None, repr=False)
 
@@ -91,6 +92,7 @@ class PlanJob:
             "elapsed_s": round((self.finished or time.time()) - self.started, 1),
             "result": self.result,
             "trip_id": self.trip_id,
+            "session_id": self.session_id,
             "error": self.error,
             "error_status": self.error_status,
             "stats": self.stats,

@@ -54,8 +54,10 @@ def check_wishes(draft, places, wishes):
         if not candidate_ids:
             continue
         word = plain(keyword)
+        # A name match counts only for a sight: "Hải Sản Bé Biển" is a restaurant, not a beach.
         hit = [places[i].name for i in scheduled
-               if i in places and (i in candidate_ids or named(places[i].name, keyword))]
+               if i in places and (i in candidate_ids or (named(places[i].name, keyword)
+                                                          and not MEAL_TYPES & set(places[i].types)))]
         results.append(CheckResult(
             id=f"wish:{word}",
             label=f"Có địa điểm cho mong muốn {label}",
