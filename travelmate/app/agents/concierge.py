@@ -42,7 +42,7 @@ from pydantic import Field, ValidationError, model_validator
 from app.agents.budget import BudgetAgent
 from app.agents.chat_edits import ChatEditor, parse, schedule_text
 from app.agents.guide import Citation, KnowledgeAgent, KnowledgeBase
-from app.core.base import AgentError
+from app.core.base import AgentError, UserError
 from app.core.llm.tool_loop import ToolLoop, run_tool_loop
 from app.core.models import (
     BudgetInput,
@@ -789,7 +789,13 @@ class ChatService:
             session.slots = session.slots.merged(hand.slots)
             handler = getattr(self, hand.agent)
             try:
-                reply = await handler(session, hand, context)
+                try:
+                    reply = await handler(session, hand, context)
+                except (asyncio.CancelledError, UserError):
+                    raise
+                except Exception as exc:  # a dropped connection or a slow source: one more try before giving up
+                    logger.warning("chat specialist=%s outcome=retry error_type=%s", hand.agent, type(exc).__name__)
+                    reply = await handler(session, hand, context)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

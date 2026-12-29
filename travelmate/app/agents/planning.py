@@ -201,6 +201,22 @@ def default_plan(trip, previous=None, observations=()):
     ])
 
 
+# Kế hoạch của LLM đôi khi bỏ sót một sở thích ("biển" khi đổi sang Đà Nẵng): thêm lượt tìm mặc định cho nó, để
+# sở thích nào cũng được tìm, xếp lịch và tự kiểm tra.
+def with_interest_searches(plan, trip):
+    """plan plus the default search of every stated interest no place_search of it covers."""
+    have = [t.inputs.keyword for t in plan.of("place_search")]
+    extra = [t for t in default_plan(trip).of("place_search") if not any(overlaps(t.inputs.keyword, k) for k in have)]
+    extra = extra[:max(0, MAX_TARGETED_SEARCHES - len(have))]
+    if not extra:
+        return plan
+    ids = {t.id for t in plan.subtasks}
+    extra = [t.model_copy(update={"id": f"interest-{n}"}) for n, t in enumerate(extra) if f"interest-{n}" not in ids]
+    rest = [t.model_copy(update={"depends_on": [*t.depends_on, *(e.id for e in extra)]}) if t.agent == "recommendation"
+            else t for t in plan.subtasks]
+    return TravelPlan(subtasks=[*extra, *rest])
+
+
 # Việc con 'tìm thêm địa điểm theo từ khoá', bọc thành agent để có timeout, log và trace như mọi agent.
 class PlaceQueryAgent(BaseAgent[PlaceSearchRequest, PlaceResult]):
     """A targeted place_search subtask, as an agent so it gets spans, timeouts and logs."""
@@ -365,6 +381,7 @@ class PlanningOrchestrator:
             raise
         # Bước 2: chờ kế hoạch (của LLM hoặc mặc định).
         plan, planner_kind = await plan_task
+        plan = with_interest_searches(plan, trip)
         rounds, empty, suggested = [], [], {}
 
         def signature(task):
@@ -397,7 +414,8 @@ class PlanningOrchestrator:
                 if result is not None and result.places:
                     found[signature(task)] = (task, result)
             rounds.append(PlanRound(round=round_no + 1, plan=plan, observations=observations))
-            misses = [o for o in observations if o.outcome != "ok"]
+            # An added interest search that finds nothing is reported as unmet; asking the LLM again only adds time.
+            misses = [o for o in observations if o.outcome != "ok" and not o.subtask_id.startswith("interest-")]
             if not misses or round_no == MAX_REPLANS or planner_kind != "llm":
                 break
             revised, kind = await perf.timed("plan_tasks", self.make_plan(trip, context, plan, observations))
