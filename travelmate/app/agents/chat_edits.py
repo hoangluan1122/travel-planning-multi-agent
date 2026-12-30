@@ -74,13 +74,32 @@ def same_name(query, name):
     return bool(q) and (q in n or n in q)
 
 
-def schedule_text(draft, places):
-    """Every day as 'Ngày 1 (20/12): 07:30 Quán A · 09:00 Đại Nội …' (the plan shown after a change)."""
-    names = {p.id: p.name for p in places}
-    return "\n".join(
-        f"Ngày {i + 1} ({d.date:%d/%m}): "
-        + " · ".join(f"{hhmm(a.start_minute)} {names.get(a.place_id, a.place_id)}" for a in d.activities)
-        for i, d in enumerate(draft.days))
+def what_to_do(place, minute):
+    """A few words for one stop: 'ăn tối', 'tắm biển', 'tham quan'."""
+    kind = kind_of(place)
+    if kind == "meal":
+        return "ăn sáng" if minute < 10 * 60 + 30 else "ăn trưa" if minute < 16 * 60 else "ăn tối"
+    if kind == "cafe":
+        return "cà phê"
+    if kind == "stay":
+        return "nghỉ"
+    if {"beach"} & set(place.types) or re.search(r"\bbiển\b|beach", place.name, re.I):
+        return "tắm biển, dạo biển"
+    return "tham quan"
+
+
+def schedule_text(draft, places, only=None):
+    """Each day as a short block: 'Ngày 1 (20/12)' then one line per stop, '07:30 Quán A – ăn sáng'."""
+    by_id = {p.id: p for p in places}
+
+    def line(a):
+        place = by_id.get(a.place_id)
+        if place is None:
+            return f"{hhmm(a.start_minute)} {a.place_id}"
+        return f"{hhmm(a.start_minute)} {place.name} – {what_to_do(place, a.start_minute)}"
+    return "\n\n".join(
+        f"Ngày {i + 1} ({d.date:%d/%m})\n" + "\n".join(line(a) for a in d.activities)
+        for i, d in enumerate(draft.days) if only is None or i in only)
 
 
 class ChatEditor:
@@ -117,7 +136,8 @@ class ChatEditor:
             day.activities.sort(key=lambda a: a.start_minute)
         new_plan = await self.recheck(plan, trip, draft, places)
         untouched = " Các ngày khác giữ nguyên." if index is not None and len(draft.days) > 1 else ""
-        return new_plan, f"{message}{untouched}\n{schedule_text(draft, new_plan.places)}"
+        shown = None if index is None else [index]  # only the day that changed
+        return new_plan, f"{message}{untouched}\n\n{schedule_text(draft, new_plan.places, shown)}"
 
     # --- one edit each ------------------------------------------------------------------------------
 
