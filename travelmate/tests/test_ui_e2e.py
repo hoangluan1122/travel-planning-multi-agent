@@ -150,13 +150,13 @@ def test_member_and_admin_flows(server, browser):
     assert "chỉnh sửa" in page.inner_text("#tm-plan-account")
     assert "do bạn nhập" in page.inner_text("#connected-view")
 
-    # Chat: a compound question gets two specialists; the conversation is saved.
+    # Chat: a compound question gets two answers, as plain bubbles (no specialist labels); Enter sends.
     page.goto(f"{server}?view=chat")
-    page.fill("#tm-chat-form input", "tìm quán ăn ở Huế và thời tiết thế nào")
-    page.locator("#tm-chat-form").evaluate("f => f.requestSubmit()")
+    page.fill("#tm-chat-form textarea", "tìm quán ăn ở Huế và thời tiết thế nào")
+    page.press("#tm-chat-form textarea", "Enter")
     page.wait_for_function("document.querySelectorAll('#tm-chat-log .chat-msg.bot').length >= 2")
-    badges = page.locator("#tm-chat-log .chat-agent").all_inner_texts()
-    assert any("ĐỊA ĐIỂM" in b.upper() for b in badges) and any("THỜI TIẾT" in b.upper() for b in badges)
+    assert page.locator("#tm-chat-log .chat-agent").count() == 0
+    assert "chuyên gia" not in page.inner_text("#tm-chat-log").lower()
     page.wait_for_selector("[data-open-chat]")
 
     # Admin approves the review; the member then sees it published.

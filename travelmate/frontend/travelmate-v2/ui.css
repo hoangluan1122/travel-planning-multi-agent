@@ -498,3 +498,19 @@ body:has(.tm-chat) .tm-footer{display:none}
 .tm-nearby{display:inline-block;padding:2px 8px;border-radius:999px;background:#fff4d6;color:#7a5200;font-size:.78rem;font-weight:600}
 .tm-why{font-size:.82rem}
 .tm-alt-title{margin:24px 0 12px;font-size:1.15rem}
+/* Vòng 14: ô nhập nhiều dòng và thẻ lịch trình trong chat */
+.tm-chat-input textarea{flex:1}
+.tm-chat-keys{margin:6px 0 0;font-size:12px;text-align:center}
+.tm-chat-plan{display:grid;gap:12px;margin-top:12px}
+.tm-chat-day{border:1px solid var(--tm-line,#e5e7eb);border-radius:16px;padding:12px 14px;background:#fff}
+.tm-chat-day h4{margin:0 0 8px;font-size:15px}.tm-chat-day h4 span{font-weight:400;color:var(--tm-muted,#64748b);margin-left:6px}
+.tm-chat-day ol{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.tm-stop{display:grid;grid-template-columns:44px 48px minmax(0,1fr);gap:10px;align-items:center}
+.tm-stop img,.tm-stop-ph{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--tm-blue-soft,#eef2ff)}
+.tm-stop time{font-variant-numeric:tabular-nums;font-weight:600}
+.tm-stop-name{display:flex;flex-direction:column;min-width:0}.tm-stop-name a{overflow-wrap:anywhere}
+.tm-stop-name small{color:var(--tm-muted,#64748b);font-size:12px}
+.tm-leg{margin-left:20px;padding-left:16px;border-left:2px dotted var(--tm-line,#cbd5e1);font-size:12px;color:var(--tm-muted,#64748b)}
+.tm-chat-plan-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.tm-chat-plan-foot p{margin:0}
+@media(max-width:600px){.tm-stop{grid-template-columns:36px 44px minmax(0,1fr)}.tm-stop img,.tm-stop-ph{width:36px;height:36px}}
