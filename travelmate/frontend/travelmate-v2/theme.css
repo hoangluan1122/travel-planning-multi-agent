@@ -32,8 +32,8 @@ h1 em,.hero h1 em{font-family:inherit;font-style:normal;background:none;-webkit-
 /* ---------- header ---------- */
 header{height:72px;padding:0 max(32px,calc((100vw - 1240px)/2 + 32px));background:rgba(255,255,255,.86);backdrop-filter:saturate(1.4) blur(12px);-webkit-backdrop-filter:saturate(1.4) blur(12px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:30}
 .brand{font-size:22px;letter-spacing:-.6px;color:var(--ink)}
-.brand .mark{background:var(--teal);color:#fff;border:0;width:32px;height:32px;line-height:32px;font-size:18px}
-.brand .dot{color:var(--coral)}
+.brand .tm-logo{width:38px;height:38px;flex:none}
+.brand .mate{color:var(--teal)}
 header nav{gap:10px;font-size:15px}
 header nav a{padding:9px 18px;border-radius:999px;color:var(--ink-2);font-weight:500;white-space:nowrap;line-height:1.3}
 header nav a:hover{background:var(--teal-50);color:var(--teal-700)}
@@ -151,6 +151,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--teal)}
 /* ---------- footer ---------- */
 .tm-footer{background:#0F2A30;color:#C9D6D6;border:0;padding:56px max(32px,calc((100vw - 1240px)/2 + 32px)) 28px;margin-top:0}
 .tm-footer .brand{color:#fff}
+.tm-footer .brand .mate{color:#7FD6D1}
 .tm-footer-brand p,.tm-footer small{color:#A9BDBD}
 .tm-footer-links b{color:#fff;letter-spacing:.12em}
 .tm-footer a{color:#D7E3E3}
