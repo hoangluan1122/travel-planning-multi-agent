@@ -304,6 +304,10 @@ def unmet_report(destination, unmet, draft, places, alternatives=None):
     return checks, notes
 
 
+REPLAN_BUDGET_S = 25
+REVISE_BUDGET_S = 45  # no new self-check revision after this many seconds, so the trip is ready within ~60 s
+
+
 class PlanningOrchestrator:
     """Runs a TravelPlan with the registry agents; re-plans when targeted searches come up empty."""
 
@@ -357,6 +361,7 @@ class PlanningOrchestrator:
     # Hàm chính, các bước theo thứ tự bên dưới.
     async def plan(self, trip):
         context = Context()
+        started = time.monotonic()
 
         async def run(name, data):
             return await self.registry.get(name).run(data, context, self.timeout)
@@ -366,22 +371,28 @@ class PlanningOrchestrator:
         # Bước 1: lập kế hoạch và đọc sở thích chạy song song với việc tìm địa điểm + thời tiết, để tiết
         # kiệm thời gian.
         memory_task = asyncio.create_task(perf.timed("memory", run("memory", trip)))
-        plan_task = asyncio.create_task(perf.timed("plan_tasks", self.make_plan(trip, context)))
-        core = await asyncio.gather(perf.timed("places", run("place", trip)),
-                                    perf.timed("weather", run("weather", trip)), return_exceptions=True)
-        for result in core:
-            if isinstance(result, asyncio.CancelledError):
-                plan_task.cancel()
-                raise result
+        core_task = asyncio.ensure_future(asyncio.gather(perf.timed("places", run("place", trip)),
+                                                         perf.timed("weather", run("weather", trip)),
+                                                         return_exceptions=True))
+        # Bước 2: kế hoạch (của LLM hoặc mặc định) xong là bắt đầu tìm theo yêu cầu, song song với tìm chung.
         try:
-            places, weather = checked_places(core[0]), checked_weather(core[1])
+            plan, planner_kind = await perf.timed("plan_tasks", self.make_plan(trip, context))
         except BaseException:
-            plan_task.cancel()
+            core_task.cancel()
             memory_task.cancel()
             raise
-        # Bước 2: chờ kế hoạch (của LLM hoặc mặc định).
-        plan, planner_kind = await plan_task
         plan = with_interest_searches(plan, trip)
+        first_searches = asyncio.create_task(self.run_searches(trip, plan.of("place_search"), context))
+        core = await core_task
+        try:
+            for result in core:
+                if isinstance(result, asyncio.CancelledError):
+                    raise result
+            places, weather = checked_places(core[0]), checked_weather(core[1])
+        except BaseException:
+            first_searches.cancel()
+            memory_task.cancel()
+            raise
         rounds, empty, suggested = [], [], {}
 
         def signature(task):
@@ -403,7 +414,7 @@ class PlanningOrchestrator:
             if pending:
                 report_stage("searching")
             with perf.span("targeted_search"):
-                results = await self.run_searches(trip, pending, context)
+                results = await (first_searches if round_no == 0 else self.run_searches(trip, pending, context))
             observations = [obs for _, _, obs in results]
             for task, result, obs in results:
                 executed.add(signature(task))
@@ -416,7 +427,9 @@ class PlanningOrchestrator:
             rounds.append(PlanRound(round=round_no + 1, plan=plan, observations=observations))
             # An added interest search that finds nothing is reported as unmet; asking the LLM again only adds time.
             misses = [o for o in observations if o.outcome != "ok" and not o.subtask_id.startswith("interest-")]
-            if not misses or round_no == MAX_REPLANS or planner_kind != "llm":
+            # Past REPLAN_BUDGET_S a new LLM round costs more time than its extra searches are worth (trip < 60 s).
+            late = time.monotonic() - started > REPLAN_BUDGET_S
+            if not misses or round_no == MAX_REPLANS or planner_kind != "llm" or late:
                 break
             revised, kind = await perf.timed("plan_tasks", self.make_plan(trip, context, plan, observations))
             if kind != "llm":
@@ -465,7 +478,8 @@ class PlanningOrchestrator:
             for task, result in found.values()
         ]
         # Bước 6: xếp lịch + tự kiểm tra + sửa.
-        draft, report = await self.reviewed_draft(trip, ranked, weather, preferences, wishes, run)
+        draft, report = await self.reviewed_draft(trip, ranked, weather, preferences, wishes, run,
+                                                  revise_until=started + REVISE_BUDGET_S)
         # Bước 7: tính chi phí và đóng gói kết quả.
         report_stage("budget")
         with perf.span("budget"):
@@ -485,7 +499,7 @@ class PlanningOrchestrator:
 
     # Metacognition: xếp lịch, tự chấm theo danh sách tiêu chí (self_check.py), rồi đưa lỗi cho LLM sửa. Giữ
     # bản tốt nhất (ít lỗi nhất).
-    async def reviewed_draft(self, trip, ranked, weather, preferences, wishes, run):
+    async def reviewed_draft(self, trip, ranked, weather, preferences, wishes, run, revise_until=None):
         """Metacognition: draft, self-check, and let the LLM fix what the check found.
 
         Revisions only happen when the itinerary agent uses an LLM; the deterministic demo
@@ -536,6 +550,8 @@ class PlanningOrchestrator:
                 best = (score, round_no, draft)
             if not score[1] or not can_revise:
                 break
+            if revise_until is not None and time.monotonic() > revise_until:
+                break  # out of time: the best draft so far, its failed checks reported
             feedback = feedback_from(checks)
         score, chosen, draft = best
         report = SelfCheckReport(

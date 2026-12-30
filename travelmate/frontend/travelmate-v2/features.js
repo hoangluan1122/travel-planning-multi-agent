@@ -273,7 +273,7 @@
   }
 
   // Tải PDF lịch trình (cookie phiên đi kèm); lỗi như "chưa có lịch trình" hiện thành thông báo, không mở trang JSON.
-  const exportPdf = async (tripId, button) => {
+  const exportPdf = tm.exportPdf = async (tripId, button) => {
     button.disabled = true;
     try {
       const res = await fetch(`/api/v1/me/trips/${encodeURIComponent(tripId)}/export.pdf`, {headers: {'X-Requested-With': 'travelmate'}});

@@ -753,12 +753,6 @@ def budget_text(b, trip=None):
     if b.savings:
         text += " Cách tiết kiệm: " + "; ".join(
             f"{tip.label} (bớt tới {money(tip.saving_vnd)})" for tip in b.savings[:3]) + "."
-    if any(line.kind == "reference" for line in b.lines):
-        text += " Lưu trú, ăn uống, đi lại là giá tham khảo có nguồn, không phải báo giá."
-        national = [line.label.lower() for line in b.lines if "mức chung toàn quốc" in line.detail]
-        if national:
-            where = f" cho {trip.destination}" if trip else ""
-            text += f" Khoản {', '.join(national)} dùng mức chung toàn quốc vì chưa có giá riêng{where}."
     return text
 
 
@@ -773,6 +767,10 @@ class ChatService:
 
     # Ưu tiên Concierge LLM; lỗi hoặc quá giờ thì dùng luật từ khoá.
     async def route(self, session, text, context):
+        # An edit of the plan on the table needs no LLM to route it (a few seconds saved on every edit).
+        if session.last_plan is not None and parse(text) and not known_destination(text):
+            return Decision(action="hand_off", hand_off=HandOff(
+                agent="trip_planner", reason="Sửa lịch đang bàn.", slots=extract_slots(text))), "rules"
         if self.concierge is not None:
             try:
                 async with asyncio.timeout(self.timeout):
@@ -909,6 +907,8 @@ class ChatService:
                 # "thêm Bà Nà vào ngày 2" named a place, not a new trip city: keep the trip where it was.
                 session.slots = slots = slots.model_copy(update={"destination": last.destination})
                 moved = False
+            if edit and not moved and edit[0] in ("cheaper", "people"):
+                return await self.trip_change(session, plan, last, *edit)
             if edit and not moved:
                 new_plan, message = await self.editor.apply(text, plan, last)
                 if new_plan is None:
@@ -931,6 +931,39 @@ class ChatService:
         if assumed:
             lines.append(f"Mình tạm tính {', '.join(assumed)}; bạn muốn đổi gì cứ nói nhé.")
         return ChatMessage(role="assistant", agent="trip_planner", plan=plan, trip=trip, text="\n\n".join(lines)[:4000])
+
+    # "Rẻ hơn được không", "đi 4 người thì sao": đổi mức chi tiêu / số người của chuyến, giữ nguyên lộ trình.
+    async def trip_change(self, session, plan, trip, kind, info):
+        before = plan.budget
+        if kind == "people":
+            if info["n"] == trip.travelers:
+                return ChatMessage(role="assistant", agent="trip_planner", text=f"Chuyến đang tính cho {trip.travelers} người rồi.")
+            new_plan, new_trip = await self.editor.people(plan, trip, info["n"])
+            b = new_plan.budget
+            text = f"Đi {new_trip.travelers} người: tổng khoảng {money_range(b.total_low_vnd, b.total_high_vnd)}"
+            text += f", khoảng {money(b.per_person_high_vnd)} mỗi người." if b.per_person_high_vnd else "."
+            if b.verdict == "over":
+                text += f" Vượt ngân sách {money(b.budget_vnd)}."
+            text += " Lịch đi giữ nguyên."
+            slots = {"travelers": new_trip.travelers}
+        else:
+            new_plan, new_trip, swaps = await self.editor.cheaper(plan, trip)
+            b = new_plan.budget
+            saved = (before.total_high_vnd - b.total_high_vnd
+                     if before.total_high_vnd is not None and b.total_high_vnd is not None else 0)
+            if saved <= 0 and not swaps:
+                text = (f"Lịch này đã ở mức tiết kiệm: tổng khoảng {money_range(b.total_low_vnd, b.total_high_vnd)}. "
+                        "Muốn rẻ hơn nữa thì bỏ bớt điểm có vé, ví dụ “bỏ bảo tàng”.")
+            else:
+                text = (f"Được, mình chuyển sang mức tiết kiệm (nhà nghỉ, quán bình dân): tổng khoảng "
+                        f"{money_range(b.total_low_vnd, b.total_high_vnd)}"
+                        + (f", bớt được tới {money(saved)}." if saved > 0 else "."))
+                text += (f"\nĐổi {len(swaps)} quán sang quán bình dân hơn, ví dụ {swaps[0]}." if swaps
+                         else " Lịch đi giữ nguyên.")
+            slots = {"travel_style": "budget"}
+        session.last_plan, session.last_trip = new_plan, new_trip
+        session.slots = session.slots.model_copy(update=slots)
+        return ChatMessage(role="assistant", agent="trip_planner", plan=new_plan, trip=new_trip, text=text)
 
     # Chuyên gia chi phí: tính cho lịch gần nhất, và tính thử khi người dùng hỏi 'nếu...' (không sửa lịch đã
     # lưu).
@@ -956,7 +989,7 @@ class ChatService:
                 diff = f" So với hiện tại: {'tăng' if delta > 0 else 'giảm'} tới {money(abs(delta))}."
         return ChatMessage(role="assistant", agent="budget_advisor", text=(
             f"Nếu {', '.join(changes)}: {budget_text(tried, tried_trip)}{diff} "
-            "(Đây là tính thử, lịch đã lưu không đổi.)"
+            "Đây là tính thử, lịch hiện tại chưa đổi."
         ))
 
     # Gọi thẳng BudgetAgent để tính chi phí.

@@ -28,10 +28,14 @@ MEAL_NAMES = {0: "bữa trưa", 1: "bữa tối", 2: "bữa sáng"}
 VERB = r"(thêm|bổ sung|bỏ|xoá|xóa|đổi|thay)"
 MEAL_EDIT = re.compile(VERB + r"\s+(?:một\s+)?(?:bữa|ăn)\s*(sáng|trưa|tối)", re.I)
 DAY_PART = r"(?:\s+(?:ở|vào|trong|cho|của|khỏi)?\s*(?:ngày\s*\d{1,2}|ngày\s+(?:đầu|cuối))).*$"
-ADD = re.compile(r"(?:thêm|bổ sung)\s+(.+?)\s+(?:vào|cho|trong)\s+(?:ngày\s*\d{1,2}|ngày\s+(?:đầu|cuối))", re.I)
+ADD = re.compile(r"(?:thêm|bổ sung)\s+(.+?)(?:\s+(?:vào|cho|trong))?\s+(?:ngày\s*\d{1,2}|ngày\s+(?:đầu|cuối))", re.I)
 REPLACE = re.compile(r"(?:đổi|thay)\s+(.+?)\s+(?:thành|sang|bằng)\s+(.+?)(?:" + DAY_PART + r"|\s*(?:giúp|nhé|nha|đi)\b.*$|$)", re.I)
 REMOVE = re.compile(r"(?:bỏ|xoá|xóa)\s+(.+?)(?:" + DAY_PART + r"|\s*(?:giúp|nhé|nha|đi)\b.*$|$)", re.I)
 DAY = re.compile(r"ngày\s*(\d{1,2})|ngày\s+(đầu|cuối)", re.I)
+CHEAPER = re.compile(r"rẻ hơn|tiết kiệm hơn|(?:bớt|giảm)\s+(?:chi phí|tiền)|đỡ tốn", re.I)
+# "đi 4 người thì sao" changes the trip; "nếu đi 4 người thì sao" stays a what-if for the cost advisor.
+PEOPLE = re.compile(r"^(?!.*\bnếu\b).*?\b(?:đi|cho|thành)\s+(\d{1,2})\s+người", re.I)
+CAFE = re.compile(r"^(?:một\s+)?(?:quán\s+)?(?:cà phê|cafe|cafè|coffee)(?:\s+(sáng|chiều))?$", re.I)
 FILLER = re.compile(r"\b(giúp tôi|giúp mình|giùm|nhé|nha|với|ra|khỏi lịch|trong lịch|địa điểm|điểm)\b", re.I)
 
 
@@ -56,6 +60,10 @@ def cleaned(name):
 
 def parse(text):
     """The edit a message asks for, or None: (kind, details)."""
+    if CHEAPER.search(text):
+        return "cheaper", {}
+    if (m := PEOPLE.search(text)) and 1 <= int(m.group(1)) <= 50:
+        return "people", {"n": int(m.group(1))}
     if m := MEAL_EDIT.search(text):
         verb = plain(m.group(1))
         action = "add" if verb.startswith(("them", "bo sung")) else "change" if verb in ("doi", "thay") else "remove"
@@ -66,6 +74,16 @@ def parse(text):
         return "replace", {"old": cleaned(m.group(1)), "new": cleaned(m.group(2))}
     if m := REMOVE.search(text):
         return "remove", {"name": cleaned(m.group(1))}
+    return None
+
+
+def price_band(place):
+    """'low', 'high' or None from the source's price level or per-person range."""
+    rng = place.price_range
+    if place.price_level in ("free", "inexpensive") or (rng and rng.high_vnd is not None and rng.high_vnd <= 100_000):
+        return "low"
+    if place.price_level in ("expensive", "very_expensive") or (rng and rng.low_vnd is not None and rng.low_vnd >= 200_000):
+        return "high"
     return None
 
 
@@ -136,7 +154,7 @@ class ChatEditor:
             day.activities.sort(key=lambda a: a.start_minute)
         new_plan = await self.recheck(plan, trip, draft, places)
         untouched = " Các ngày khác giữ nguyên." if index is not None and len(draft.days) > 1 else ""
-        shown = None if index is None else [index]  # only the day that changed
+        shown = [i for i, (a, b) in enumerate(zip(plan.draft.days, draft.days, strict=True)) if a != b]  # changed days only
         return new_plan, f"{message}{untouched}\n\n{schedule_text(draft, new_plan.places, shown)}"
 
     # --- one edit each ------------------------------------------------------------------------------
@@ -171,6 +189,8 @@ class ChatEditor:
         return f"{verb} {label} ngày {i + 1}: {hhmm(start)} {place.name}.{dropped}"
 
     async def add(self, draft, places, trip, days, info):
+        if cafe := CAFE.match(info["name"]):
+            return await self.add_cafe(draft, places, trip, days[0], cafe.group(1))
         place = await self.find(info["name"], places, trip)
         if place is None:
             return f"!Mình không tìm thấy “{info['name']}” ở {trip.destination} trong dữ liệu, nên chưa thêm (mình không tự đặt tên địa điểm)."
@@ -191,8 +211,8 @@ class ChatEditor:
             return f"!Lịch hiện tại không có “{info['name']}”."
         for i, a in hits:
             draft.days[i].activities.remove(a)
-        where = ", ".join(sorted({f"ngày {i + 1}" for i, _ in hits}))
-        return f"Đã bỏ {names[hits[0][1].place_id]} ({where})."
+        # "bỏ bảo tàng" names a kind: every museum goes, each one said.
+        return "Đã bỏ " + ", ".join(f"{names[a.place_id]} (ngày {i + 1})" for i, a in hits) + "."
 
     async def replace(self, draft, places, trip, days, info):
         names = {p.id: p.name for p in places}
@@ -208,6 +228,58 @@ class ChatEditor:
             a.place_id = place.id
         old = names[hits[0][1].place_id] if hits[0][1].place_id in names else info["old"]
         return f"Đã đổi {old} sang {place.name}, giữ nguyên giờ."
+
+    async def add_cafe(self, draft, places, trip, i, part):
+        """A real café not on the trip yet, in a free gap of that morning ("sáng") or afternoon."""
+        used = {a.place_id for d in draft.days for a in d.activities}
+        cafes = [p for p in places if kind_of(p) == "cafe" and p.id not in used]
+        if not cafes:
+            result = await self.provider.search_places(PlaceSearchRequest(
+                destination=trip.destination, category="restaurant", keyword="cà phê", limit=10, radius_m=5000))
+            cafes = [p for p in result.places if kind_of(p) == "cafe" and p.id not in used]
+            places.extend(cafes[:1])
+        if not cafes:  # every café is on the trip already: one from another day
+            today = {a.place_id for a in draft.days[i].activities}
+            cafes = [p for p in places if kind_of(p) == "cafe" and p.id not in today]
+        if not cafes:
+            return f"!Mình không tìm thấy quán cà phê thật nào khác ở {trip.destination} trong dữ liệu."
+        place, day = cafes[0], draft.days[i]
+        start = 9 * 60 + 30 if (part or "").casefold() == "sáng" else 15 * 60
+        # Block the other half of the day so the earliest free gap is in the half asked for.
+        other = (Activity(place_id="-", start_minute=12 * 60, end_minute=23 * 60) if start < 12 * 60
+                 else Activity(place_id="-", start_minute=0, end_minute=13 * 60))
+        free = moved_to_gap(Activity(place_id=place.id, start_minute=0, end_minute=60), [*day.activities, other])
+        if free is None:  # no gap then: take the usual time, unless that pushes a visit into the evening
+            free, before = Activity(place_id=place.id, start_minute=start, end_minute=start + 60), list(day.activities)
+            dropped = self.insert(day, free, {p.id: p for p in places})
+            if dropped or any(a not in before and a != free and a.start_minute >= 17 * 60 + 30 for a in day.activities):
+                day.activities = before
+                half = "Sáng" if start < 12 * 60 else "Chiều"
+                return f"!{half} ngày {i + 1} đã kín lịch; bạn bỏ bớt một điểm rồi mình thêm cà phê nhé."
+        else:
+            day.activities.append(free)
+        return f"Đã thêm {place.name} vào ngày {i + 1} lúc {hhmm(free.start_minute)}."
+
+    async def cheaper(self, plan, trip):
+        """(plan, trip, swaps): spending level 'tiết kiệm' and pricey meals swapped for cheap unused ones; the route stays."""
+        draft, places = plan.draft.model_copy(deep=True), list(plan.places)
+        by_id = {p.id: p for p in places}
+        used = {a.place_id for d in draft.days for a in d.activities}
+        cheap = [p for p in places if kind_of(p) == "meal" and price_band(p) == "low" and p.id not in used]
+        swaps = []
+        for i, day in enumerate(draft.days):
+            for a in day.activities:
+                old = by_id.get(a.place_id)
+                if old is not None and kind_of(old) == "meal" and price_band(old) == "high" and cheap:
+                    a.place_id = cheap.pop(0).id
+                    swaps.append(f"{old.name} → {by_id[a.place_id].name} (ngày {i + 1})")
+        new_trip = trip.model_copy(update={"travel_style": "budget"})
+        return await self.recheck(plan, new_trip, draft, places), new_trip, swaps
+
+    async def people(self, plan, trip, n):
+        """(plan, trip): the same route for n travellers, its cost recomputed."""
+        new_trip = trip.model_copy(update={"travelers": n})
+        return await self.recheck(plan, new_trip, plan.draft.model_copy(deep=True), list(plan.places)), new_trip
 
     # --- helpers --------------------------------------------------------------------------------------
 

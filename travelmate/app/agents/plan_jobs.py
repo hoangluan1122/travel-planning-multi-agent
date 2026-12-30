@@ -38,7 +38,7 @@ STAGES = {
     "searching": "Đang tìm thêm các địa điểm bạn yêu cầu…",
     "ranking": "Đang chọn và xếp hạng địa điểm…",
     "scheduling": "Gemini đang xếp lịch từng ngày…",
-    "revising": "Đang sửa lịch theo kết quả tự kiểm tra…",
+    "revising": "Đang hoàn thiện lịch…",
     "budget": "Đang tính chi phí…",
     "saving": "Đang lưu vào Chuyến đi của tôi…",
 }

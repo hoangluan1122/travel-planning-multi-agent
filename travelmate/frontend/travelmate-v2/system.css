@@ -287,6 +287,8 @@ body:not(.tm-home-hdr) .api-banner{font-size:13px;line-height:1.5}
 #connected-view .tm-chat-input{border-radius:999px;padding:6px;border-color:var(--line-2);box-shadow:0 2px 4px rgba(0,0,0,.04),0 18px 40px -20px rgba(11,63,71,.4)}
 #connected-view .tm-chat-input:focus-within{border-color:var(--teal);box-shadow:var(--ds-ring),0 18px 40px -20px rgba(11,63,71,.4)}
 #connected-view .tm-chat-input input{min-height:46px;box-shadow:none!important;outline:none!important;background:transparent}
+#connected-view .tm-chat-input textarea{min-height:46px;max-height:160px;resize:none;border:0;border-radius:0;box-shadow:none!important;outline:none!important;background:transparent;line-height:1.5}
+#connected-view .tm-chat-input:has(textarea:focus-visible){outline:2px solid var(--teal);outline-offset:3px}
 #connected-view .tm-chat-input:has(input:focus-visible){outline:2px solid var(--teal);outline-offset:3px}
 #connected-view .tm-chat-input .button{min-height:46px}
 @keyframes ds-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}

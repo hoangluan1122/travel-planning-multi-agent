@@ -486,17 +486,26 @@
   }
   // --- Trợ lý AI: khung chat, gợi ý câu hỏi, lịch sử hội thoại (nếu đăng nhập) ---
   if(route==='chat'){
-    // Multi-agent chat: the concierge hands each message to one specialist; the badge shows who answered and why.
-    const badges={concierge:'Trợ lý điều phối',place_finder:'Chuyên gia địa điểm',trip_planner:'Chuyên gia lịch trình',budget_advisor:'Chuyên gia chi phí',weather_advisor:'Chuyên gia thời tiết',guide_advisor:'Hướng dẫn viên'};
+    // Multi-agent chat behind one assistant: the page shows plain chat bubbles, not which specialist answered.
     const state=read('tm-chat',{session_id:null,messages:[]});
-    const icons={concierge:'<svg class="tm-i" aria-hidden="true"><use href="#i-compass"></use></svg>',place_finder:'<svg class="tm-i" aria-hidden="true"><use href="#i-pin"></use></svg>',trip_planner:'<svg class="tm-i" aria-hidden="true"><use href="#i-calendar"></use></svg>',budget_advisor:'<svg class="tm-i" aria-hidden="true"><use href="#i-wallet"></use></svg>',weather_advisor:'<svg class="tm-i" aria-hidden="true"><use href="#i-cloud-sun"></use></svg>',guide_advisor:'<svg class="tm-i" aria-hidden="true"><use href="#i-book"></use></svg>'};
+    const botIcon='<svg class="tm-i" aria-hidden="true"><use href="#i-sparkle"></use></svg>';
     const ideas=[['<svg class="tm-i" aria-hidden="true"><use href="#i-pin"></use></svg>','Tìm quán chay ở Huế'],['<svg class="tm-i" aria-hidden="true"><use href="#i-book"></use></svg>','Lăng Tự Đức có gì đặc biệt, giá vé bao nhiêu?'],['<svg class="tm-i" aria-hidden="true"><use href="#i-calendar"></use></svg>','Lên lịch đi Huế 2 ngày, 2 người, 5 triệu'],['<svg class="tm-i" aria-hidden="true"><use href="#i-cloud-sun"></use></svg>','Thời tiết Huế thế nào và chi phí bao nhiêu?'],['<svg class="tm-i" aria-hidden="true"><use href="#i-wallet"></use></svg>','Nếu ở khách sạn 500k/đêm thì sao?']];
     const chip=([i,t])=>`<button type="button" class="tm-chip chat-suggest" data-q="${esc(t)}">${i} ${esc(t)}</button>`;
-    const main=render(`<div class="tm-chat"><aside class="tm-chat-side"><button type="button" class="button dark tm-new-chat" id="tm-chat-reset">＋ Cuộc trò chuyện mới</button></aside><section class="tm-chat-main"><div class="tm-chat-head"><h1>Trợ lý AI</h1><p class="api-meta">Trợ lý điều phối chuyển câu hỏi cho đúng chuyên gia: địa điểm, lịch trình, chi phí, thời tiết, hướng dẫn viên.</p></div><div id="tm-chat-log" class="chat-log" aria-live="polite"></div><div class="tm-chip-row">${ideas.map(chip).join('')}</div><form id="tm-chat-form" class="chat-form tm-chat-input"><input name="message" required maxlength="1000" autocomplete="off" placeholder="Hỏi gì cũng được, ví dụ: tìm quán chay ở Huế" aria-label="Tin nhắn"><button class="button dark" aria-label="Gửi">Gửi ↑</button></form></section></div>`);
-    const log=main.querySelector('#tm-chat-log'),form=main.querySelector('#tm-chat-form'),input=form.querySelector('input'),button=form.querySelector('button');
+    const main=render(`<div class="tm-chat"><aside class="tm-chat-side"><button type="button" class="button dark tm-new-chat" id="tm-chat-reset">＋ Cuộc trò chuyện mới</button></aside><section class="tm-chat-main"><div class="tm-chat-head"><h1>Trợ lý AI</h1></div><div id="tm-chat-log" class="chat-log" aria-live="polite"></div><div class="tm-chip-row">${ideas.map(chip).join('')}</div><form id="tm-chat-form" class="chat-form tm-chat-input"><textarea name="message" rows="1" required maxlength="1000" autocomplete="off" placeholder="Hỏi gì cũng được, ví dụ: Huế 3 ngày, thích biển và ăn uống" aria-label="Tin nhắn" aria-describedby="tm-chat-keys"></textarea><button class="button dark" aria-label="Gửi">Gửi ↑</button></form><p id="tm-chat-keys" class="api-meta tm-chat-keys">Enter để gửi · Shift + Enter để xuống dòng</p></section></div>`);
+    const log=main.querySelector('#tm-chat-log'),form=main.querySelector('#tm-chat-form'),input=form.querySelector('textarea'),button=form.querySelector('button');
     const placeCard=p=>`<article class="api-card chat-place">${photo(p,'api-thumb')}<h4><a href="?view=place&id=${encodeURIComponent(p.id)}">${esc(p.name)}</a></h4>${kind(p)?`<p class="api-meta">${esc(kind(p))}</p>`:''}${openBadge(p)}<p>${esc(p.address||'')}</p><p>${esc(price(p))}</p><p>${placeLinks(p)}</p></article>`;
-    const bubble=m=>m.role==='user'?`<div class="chat-msg user"><p>${esc(m.text)}</p></div>`:`<div class="tm-msg-row"><span class="tm-agent-ico" aria-hidden="true">${icons[m.agent]||'<svg class="tm-i" aria-hidden="true"><use href="#i-sparkle"></use></svg>'}</span><div class="chat-msg bot"><div class="chat-agent">${esc(badges[m.agent]||m.agent||'Trợ lý')}</div><p>${esc(m.text)}</p>${m.citations?.length?`<p class="api-meta">Nguồn: ${m.citations.filter(c=>/^https:\/\//.test(c.url)).map(c=>`<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">[${esc(c.id)}] ${esc(c.title)}</a>`).join(' · ')}</p>`:''}${m.places?.length?`<div class="api-grid chat-places">${m.places.slice(0,6).map(placeCard).join('')}</div>`:''}${m.login?`<p>${link('login&next=%3Fview%3Dchat','Đăng nhập','button dark')} ${link('signup&next=%3Fview%3Dchat','Tạo tài khoản')}</p>`:''}${m.plan_id?`<p>${m.trip_id?link(`trip&id=${encodeURIComponent(m.trip_id)}`,'Mở lịch trình (đã lưu vào Chuyến đi của tôi) →'):link(`plan&id=${encodeURIComponent(m.plan_id)}`,'Mở lịch trình đầy đủ →')}</p>`:''}</div></div>`;
-    const draw=()=>{log.innerHTML=state.messages.map(bubble).join('')||`<div class="tm-chat-empty"><span class="tm-chat-logo"><svg class="tm-i" aria-hidden="true"><use href="#i-sparkle"></use></svg></span><h2>Bạn muốn đi đâu?</h2><p class="api-meta">Hỏi về địa điểm, lịch trình, chi phí hay thời tiết. Có thể hỏi nhiều việc trong một câu.</p><div class="tm-idea-grid">${ideas.slice(0,4).map(chip).join('')}</div></div>`;main.querySelector('.tm-chip-row').hidden=!state.messages.length;log.scrollTop=log.scrollHeight};
+    // Thẻ lịch trình trong chat: từng ngày, ảnh, giờ, quãng đường giữa hai điểm, tổng chi phí, PDF / lưu / chia sẻ.
+    const planCard=(plan,trip)=>{const by=new Map(plan.places.map(p=>[p.id,p]));return {dest:trip.destination,lo:plan.budget?.total_low_vnd,hi:plan.budget?.total_high_vnd,days:plan.draft.days.map(d=>({date:d.date,stops:d.activities.map(a=>{const p=by.get(a.place_id)||{};return {id:a.place_id,name:p.name||a.place_id,t:a.start_minute,kind:p.types?kind(p)||'':'',photo:p.photo&&safeUrl(p.photo.url)?p.photo.url:'',lat:p.latitude,lon:p.longitude}})}))}};
+    const hm=t=>`${String(Math.floor(t/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`;
+    const leg=(a,b)=>{if(a.lat==null||b.lat==null)return '';const d=meters({latitude:a.lat,longitude:a.lon},{latitude:b.lat,longitude:b.lon});return d<50?'Ngay cạnh':d<900?`${Math.round(d/10)*10} m · đi bộ khoảng ${Math.max(1,Math.round(d/80))} phút`:`${(d/1000).toFixed(1).replace('.',',')} km · xe khoảng ${Math.max(3,Math.round(d/1000*3+2))} phút`};
+    const stopRow=s=>`<li class="tm-stop">${s.photo?`<img src="${esc(s.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'tm-stop-ph'}))">`:'<span class="tm-stop-ph"></span>'}<time>${hm(s.t)}</time><span class="tm-stop-name"><a href="?view=place&id=${encodeURIComponent(s.id)}">${esc(s.name)}</a>${s.kind?`<small>${esc(s.kind)}</small>`:''}</span></li>`;
+    const cardHtml=m=>{const c=m.card,b=x=>`<button type="button" class="button outline tm-small" ${x}`;return `<div class="tm-chat-plan">${c.days.map((d,i)=>`<section class="tm-chat-day"><h4>Ngày ${i+1} <span>${esc(fmtDate(d.date))}</span></h4><ol>${d.stops.map((s,k)=>(k&&leg(d.stops[k-1],s)?`<li class="tm-leg" title="Khoảng cách đường thẳng giữa hai điểm">${leg(d.stops[k-1],s)}</li>`:'')+stopRow(s)).join('')}</ol></section>`).join('')}<div class="tm-chat-plan-foot">${c.hi!=null?`<p>Tổng ước tính <strong>${esc(span(c.lo,c.hi))}</strong></p>`:''}<div class="tm-row">${m.trip_id?`${b(`data-pdf="${esc(m.trip_id)}">Xuất PDF</button>`)}${link(`trip&id=${encodeURIComponent(m.trip_id)}`,'Đã lưu ✓ Mở chuyến','button outline tm-small')}${b(`data-share="${esc(m.trip_id)}">Chia sẻ link</button>`)}`:`${link(`plan&id=${encodeURIComponent(m.plan_id)}`,'Mở lịch đầy đủ','button outline tm-small')}${link('login&next=%3Fview%3Dchat','Đăng nhập để lưu, xuất PDF, chia sẻ','button dark tm-small')}`}</div></div></div>`};
+    // Lịch mới nhất hiện thành thẻ (bỏ phần lịch dạng chữ trong câu trả lời); lịch cũ hơn giữ dạng chữ.
+    const lastCard=()=>state.messages.map(m=>!!m.card).lastIndexOf(true);
+    const bodyText=(m,i)=>i===lastCard()?m.text.split('\n\n').filter(x=>!/^Ngày \d+ \(/.test(x)).join('\n\n'):m.text;
+    const bubble=(m,i)=>m.role==='user'?`<div class="chat-msg user"><p>${esc(m.text)}</p></div>`:`<div class="tm-msg-row"><span class="tm-agent-ico" aria-hidden="true">${botIcon}</span><div class="chat-msg bot"><p>${esc(bodyText(m,i))}</p>${i===lastCard()?cardHtml(m):''}${m.citations?.length?`<p class="api-meta">Nguồn: ${m.citations.filter(c=>/^https:\/\//.test(c.url)).map(c=>`<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">[${esc(c.id)}] ${esc(c.title)}</a>`).join(' · ')}</p>`:''}${m.places?.length?`<div class="api-grid chat-places">${m.places.slice(0,6).map(placeCard).join('')}</div>`:''}${m.login?`<p>${link('login&next=%3Fview%3Dchat','Đăng nhập','button dark')} ${link('signup&next=%3Fview%3Dchat','Tạo tài khoản')}</p>`:''}${m.plan_id&&i!==lastCard()?`<p>${m.trip_id?link(`trip&id=${encodeURIComponent(m.trip_id)}`,'Mở lịch trình (đã lưu vào Chuyến đi của tôi) →'):link(`plan&id=${encodeURIComponent(m.plan_id)}`,'Mở lịch trình đầy đủ →')}</p>`:''}</div></div>`;
+    const draw=()=>{log.innerHTML=state.messages.map(bubble).join('')||`<div class="tm-chat-empty"><span class="tm-chat-logo"><svg class="tm-i" aria-hidden="true"><use href="#i-sparkle"></use></svg></span><h2>Bạn muốn đi đâu?</h2><p class="api-meta">Hỏi về địa điểm, lịch trình, chi phí hay thời tiết. Có thể hỏi nhiều việc trong một câu.</p><div class="tm-idea-grid">${ideas.slice(0,4).map(chip).join('')}</div></div>`;main.querySelector('.tm-chip-row').hidden=!state.messages.length;toBottom()};
+    const toBottom=()=>log.scrollTo({top:log.scrollHeight,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
     // Một lượt chạy nền: mã phiên về ngay (lượt lỗi vẫn giữ ngữ cảnh), rồi hỏi tiến độ mỗi 2 giây. Lỗi mạng
     // ("Failed to fetch") thì gửi lại một lần; khi đang hỏi tiến độ thì cho mất kết nối tối đa 3 lần liền.
     const OFFLINE='Mất kết nối tới máy chủ nên mình chưa nhận được câu trả lời. Cuộc trò chuyện vẫn được giữ; bạn gửi lại câu hỏi nhé.';
@@ -522,21 +531,30 @@
     };
     // Gửi một tin nhắn và vẽ các câu trả lời (có thể từ nhiều chuyên gia).
     const send=async text=>{
-      state.messages.push({role:'user',text});draw();button.disabled=true;input.value='';
-      const waiting=document.createElement('div');waiting.className='tm-typing';waiting.setAttribute('role','status');waiting.innerHTML='<i></i><i></i><i></i><small>Đang chuyển cho chuyên gia phù hợp… lập lịch có thể mất 1–2 phút</small>';log.append(waiting);log.scrollTop=log.scrollHeight;
+      state.messages.push({role:'user',text});draw();button.disabled=true;input.value='';grow();
+      const waiting=document.createElement('div');waiting.className='tm-typing';waiting.setAttribute('role','status');waiting.innerHTML='<i></i><i></i><i></i><small><span class="sr-only">Trợ lý đang trả lời</span></small>';log.append(waiting);toBottom();
       try{
         const r=await chatTurn(text,waiting.querySelector('small'));
         state.session_id=r.session_id;
         for(const reply of (r.replies?.length?r.replies:[r.reply])){
-          const m={role:'assistant',agent:reply.agent,reason:reply.reason,text:reply.text,places:reply.places,citations:reply.citations};
-          if(reply.plan&&reply.trip){save('tm-plans',[{request:reply.trip,result:reply.plan,trip_id:r.trip_id||undefined},...records().filter(x=>x.result?.request_id!==reply.plan.request_id)].slice(0,20));save('tm-current',reply.plan.request_id);m.plan_id=reply.plan.request_id;if(r.trip_id)m.trip_id=r.trip_id}
+          const m={role:'assistant',agent:reply.agent,text:reply.text,places:reply.places,citations:reply.citations};
+          if(reply.plan&&reply.trip){m.card=planCard(reply.plan,reply.trip);save('tm-plans',[{request:reply.trip,result:reply.plan,trip_id:r.trip_id||undefined},...records().filter(x=>x.result?.request_id!==reply.plan.request_id)].slice(0,20));save('tm-current',reply.plan.request_id);m.plan_id=reply.plan.request_id;if(r.trip_id)m.trip_id=r.trip_id}
           state.messages.push(m);
         }
         loadHistory();
       }catch(error){state.messages.push({role:'assistant',agent:'concierge',text:error instanceof TypeError?OFFLINE:error.message,login:!!error.auth})}
       finally{save('tm-chat',{...state,messages:state.messages.slice(-40)});button.disabled=false;draw();input.focus()}
     };
-    form.onsubmit=e=>{e.preventDefault();const t=input.value.trim();if(t)send(t)};
+    form.onsubmit=e=>{e.preventDefault();const t=input.value.trim();if(t&&!button.disabled)send(t)};
+    const grow=()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,160)+'px'};
+    input.addEventListener('input',grow);
+    input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}});
+    log.addEventListener('click',async e=>{
+      const pdf=e.target.closest('[data-pdf]'),share=e.target.closest('[data-share]');
+      if(pdf)window.tm.exportPdf(pdf.dataset.pdf,pdf);
+      if(share){const url=new URL(`?view=trip&id=${encodeURIComponent(share.dataset.share)}`,location.href).href;
+        try{if(navigator.share)await navigator.share({title:'Lịch trình TravelMate',url});else{await navigator.clipboard.writeText(url);notify('Đã chép link chuyến đi. Người nhận cần được bạn mời trong “Chuyến đi của tôi” mới mở được.')}}catch(err){if(err.name!=='AbortError')notify('Không chép được link: '+url)}}
+    });
     main.addEventListener('click',e=>{const b=e.target.closest('.chat-suggest');if(b&&!button.disabled)send(b.dataset.q||b.textContent.trim())});
     main.querySelector('#tm-chat-reset').onclick=()=>{state.session_id=null;state.messages=[];save('tm-chat',state);draw();loadHistory()};
     // Signed-in users: earlier conversations are kept in their account.
@@ -550,7 +568,7 @@
     history.onclick=async e=>{
       const open=e.target.dataset.openChat, del=e.target.dataset.delChat;
       try{
-        if(open){const c=await api(`/api/v1/me/chats/${encodeURIComponent(open)}`,null,undefined,'GET');state.session_id=c.id;state.messages=c.messages.map(m=>({role:m.role,agent:m.agent,reason:m.reason,text:m.text,places:m.places,citations:m.citations}));save('tm-chat',state);draw()}
+        if(open){const c=await api(`/api/v1/me/chats/${encodeURIComponent(open)}`,null,undefined,'GET');state.session_id=c.id;state.messages=c.messages.map(m=>({role:m.role,agent:m.agent,text:m.text,places:m.places,citations:m.citations}));save('tm-chat',state);draw()}
         if(del&&await dialog({title:'Xoá cuộc trò chuyện này?',text:'Nội dung cuộc trò chuyện sẽ bị xoá khỏi tài khoản.',ok:'Xoá',danger:true})){await api(`/api/v1/me/chats/${encodeURIComponent(del)}`,null,undefined,'DELETE');if(state.session_id===del){state.session_id=null;state.messages=[];save('tm-chat',state);draw()}loadHistory()}
       }catch(err){notify(err.message)}
     };
