@@ -37,7 +37,7 @@ STAGES = {
     "places": "Đang tìm địa danh, quán ăn, nơi ở và dự báo thời tiết…",
     "searching": "Đang tìm thêm các địa điểm bạn yêu cầu…",
     "ranking": "Đang chọn và xếp hạng địa điểm…",
-    "scheduling": "Gemini đang xếp lịch từng ngày…",
+    "scheduling": "Đang xếp lịch từng ngày…",
     "revising": "Đang hoàn thiện lịch…",
     "budget": "Đang tính chi phí…",
     "saving": "Đang lưu vào Chuyến đi của tôi…",
@@ -81,9 +81,7 @@ class PlanJob:
 
     # Dạng JSON trả cho trang.
     def view(self):
-        label = STAGES[self.stage]
-        if self.stage in {"scheduling", "revising"} and self.round and self.round > 1:
-            label = label.rstrip("…") + f" (lần {self.round})…"
+        label = STAGES[self.stage]  # no model names or retry counts: those are internals
         return {
             "job_id": self.id,
             "status": self.status,

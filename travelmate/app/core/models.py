@@ -33,6 +33,8 @@ class TripRequest(Model):
     notes: str = Field(default="", max_length=1500)
     # Spending level for the reference lodging/food/transport costs.
     travel_style: TravelStyle = "mid"
+    # Kinds of place the traveller asked to leave out ("bảo tàng"); kept across destinations in a chat.
+    avoid: list[ShortText] = Field(default_factory=list, max_length=10)
 
     # Ngày đi không ở quá khứ; chuyến đi dài 1-14 ngày.
     @model_validator(mode="after")

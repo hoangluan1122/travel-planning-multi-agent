@@ -92,6 +92,28 @@ def same_name(query, name):
     return bool(q) and (q in n or n in q)
 
 
+# Từ chỉ một loại địa điểm ("bỏ bảo tàng"): khớp theo loại của nguồn bản đồ, không chỉ theo tên.
+KINDS = {"bảo tàng": {"museum", "gallery"}, "chùa": {"temple", "buddhist"}, "đền": {"temple"}, "lăng": {"tomb"},
+         "nhà thờ": {"church", "cathedral"}, "chợ": {"marketplace", "market"}, "biển": {"beach"},
+         "bãi biển": {"beach"}, "công viên": {"park"}, "cà phê": {"cafe"}, "quán cà phê": {"cafe"}}
+KIND_KEYS = {plain(k): k for k in KINDS}  # "bo bao tang" typed without accents still names museums
+# Nơi nguồn gắn nhãn "museum" nhưng tên nói rõ là loại khác (Hoàng Thành Huế, Điện Thái Hòa): không tính.
+OTHER_KIND = re.compile(r"\b(hoang thanh|dai noi|kinh thanh|dien|cung|lang|chua|den|nha tho|thap|thanh co)\b")
+
+
+def kind_word(text):
+    """The kind a removal names ("bảo tàng" in "bỏ bảo tàng"), or None."""
+    return KIND_KEYS.get(plain(cleaned(text)))
+
+
+def is_kind(place, kind):
+    """The place is of that kind: its name says so (same accents), or the source's type does and the name
+    names no other kind."""
+    if re.search(rf"(?<!\w){re.escape(kind)}(?!\w)", place.name.casefold()):
+        return True
+    return bool(KINDS[kind] & {t.casefold() for t in place.types}) and not OTHER_KIND.search(plain(place.name))
+
+
 def what_to_do(place, minute):
     """A few words for one stop: 'ăn tối', 'tắm biển', 'tham quan'."""
     kind = kind_of(place)
@@ -206,7 +228,11 @@ class ChatEditor:
 
     async def remove(self, draft, places, trip, days, info):
         names = {p.id: p.name for p in places}
-        hits = [(i, a) for i in days for a in draft.days[i].activities if same_name(info["name"], names.get(a.place_id, ""))]
+        by_id = {p.id: p for p in places}
+        key = kind_word(info["name"])
+        hits = [(i, a) for i in days for a in draft.days[i].activities
+                if (is_kind(by_id[a.place_id], key) if key and a.place_id in by_id
+                    else same_name(info["name"], names.get(a.place_id, "")))]
         if not hits:
             return f"!Lịch hiện tại không có “{info['name']}”."
         for i, a in hits:

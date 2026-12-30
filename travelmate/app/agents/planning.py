@@ -23,11 +23,12 @@ import time
 
 from pydantic import ValidationError
 
+from app.agents.chat_edits import KINDS, is_kind
 from app.agents.day_route import fill_gaps, is_meal, shorten_routes
 from app.agents.itinerary import NO_PLACES
 from app.agents.orchestrator import checked_places, checked_weather, named, plan_response, validate_draft
 from app.agents.plan_jobs import report as report_stage
-from app.agents.rule_scheduler import rule_draft
+from app.agents.rule_scheduler import kind_of, rule_draft
 from app.agents.self_check import draft_score, feedback_from, review_draft
 from app.core import perf
 from app.core.base import AgentError, BaseAgent
@@ -304,6 +305,7 @@ def unmet_report(destination, unmet, draft, places, alternatives=None):
     return checks, notes
 
 
+ENOUGH_SIGHTS_PER_DAY = 3  # Vietnamese-named sights per day that make English-only names unneeded
 REPLAN_BUDGET_S = 25
 REVISE_BUDGET_S = 45  # no new self-check revision after this many seconds, so the trip is ready within ~60 s
 
@@ -469,7 +471,20 @@ class PlanningOrchestrator:
         with perf.span("ranking"):
             ranked = await run("recommendation", RecommendationInput(places=candidates, preferences=preferences))
         # Tên có dấu ngay từ đây: lịch, tự kiểm tra và gợi ý thay thế đều đọc tên từ danh sách này.
-        ranked = ranked.model_copy(update={"places": named(ranked.places)})
+        # Bỏ loại người dùng đã loại trong cuộc chat ("bỏ bảo tàng"), và bản trùng tên sau khi đổi sang tiếng Việt
+        # ("My Khe Beach Park" thành "Bãi biển Mỹ Khê" như bản đã có).
+        kept, names = [], set()
+        for p in named(ranked.places):
+            if plain(p.name) not in names and not any(is_kind(p, k) for k in trip.avoid if k in KINDS):
+                names.add(plain(p.name))
+                kept.append(p)
+        # Điểm tham quan chỉ có tên tiếng Anh ("Dragon's Tail", "Pont main") không đưa vào lịch khi còn đủ điểm
+        # tên tiếng Việt; quán và nơi ở giữ tên thương hiệu.
+        english = [p for p in kept if kind_of(p) == "sight" and p.name.isascii()]
+        vietnamese = sum(kind_of(p) == "sight" for p in kept) - len(english)
+        if vietnamese >= ENOUGH_SIGHTS_PER_DAY * ((trip.end_date - trip.start_date).days + 1):
+            kept = [p for p in kept if p not in english]
+        ranked = ranked.model_copy(update={"places": kept})
         # Mong muốn cụ thể của người dùng; bước tự kiểm tra xem lịch đã đáp ứng chưa.
         # Gộp trùng có thể giữ bản ghi khác (giàu dữ liệu hơn) của cùng một bãi biển: tính cả bản đó là đạt.
         wishes = [

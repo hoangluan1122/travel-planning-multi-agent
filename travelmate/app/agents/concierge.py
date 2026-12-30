@@ -40,7 +40,7 @@ from typing import Literal
 from pydantic import Field, ValidationError, model_validator
 
 from app.agents.budget import BudgetAgent
-from app.agents.chat_edits import ChatEditor, parse, schedule_text
+from app.agents.chat_edits import ChatEditor, kind_word, parse, schedule_text
 from app.agents.guide import Citation, KnowledgeAgent, KnowledgeBase
 from app.core.base import AgentError, UserError
 from app.core.llm.tool_loop import ToolLoop, run_tool_loop
@@ -107,6 +107,7 @@ class TripSlots(Model):
     interests: list[str] = Field(default_factory=list, max_length=10)
     notes: str = Field(default="", max_length=500)
     travel_style: TravelStyle | None = None
+    avoid: list[str] = Field(default_factory=list, max_length=10)  # "bỏ bảo tàng": for every plan of this chat
 
     # Gộp thông tin mới vào thông tin cũ; ô nào có giá trị mới thì ghi đè.
     def merged(self, update):
@@ -675,7 +676,8 @@ def trip_with_defaults(session):
         assumed.append(f"ngân sách {money(budget)}")
     try:
         trip = TripRequest(destination=slots.destination, start_date=start, end_date=end, travelers=travelers,
-                           budget_vnd=budget, interests=slots.interests, notes=slots.notes, travel_style=style)
+                           budget_vnd=budget, interests=slots.interests, notes=slots.notes, travel_style=style,
+                           avoid=slots.avoid)
     except ValidationError as exc:
         return None, exc.errors()[0].get("msg", "thông tin chưa hợp lệ")
     return trip, assumed
@@ -914,6 +916,11 @@ class ChatService:
                 if new_plan is None:
                     return ChatMessage(role="assistant", agent="trip_planner", text=message)
                 session.last_plan = new_plan
+                if kind := kind_word(edit[1].get("name", "")) if edit[0] in ("remove", "add") else None:
+                    # "bỏ bảo tàng" holds for later plans too (a new city); "thêm bảo tàng …" lifts it.
+                    avoid = [k for k in slots.avoid if k != kind] + ([kind] if edit[0] == "remove" else [])
+                    session.slots = slots.model_copy(update={"avoid": avoid[-10:]})
+                    session.last_trip = last = last.model_copy(update={"avoid": avoid[-10:]})
                 return ChatMessage(role="assistant", agent="trip_planner", plan=new_plan, trip=last, text=message)
         if not slots.destination:
             return ChatMessage(role="assistant", agent="trip_planner", text=(
