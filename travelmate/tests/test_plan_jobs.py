@@ -73,7 +73,7 @@ def test_the_page_sees_the_real_stage_and_one_plan_runs_at_a_time(tmp_path):
                 break
             time.sleep(0.02)
             view = c.get(f"/api/v1/plans/jobs/{job_id}", headers=OPERATOR).json()
-        assert view["stage"] == "scheduling" and "(lần 2)" in view["stage_label"]
+        assert view["stage"] == "scheduling" and view["stage_label"] == "Đang xếp lịch từng ngày…"  # no model name, no retry count
         second = c.post("/api/v1/plans/jobs", json=trip_payload(), headers=OPERATOR)
         assert second.status_code == 409 and second.json()["detail"]["job_id"] == job_id
         c.portal.call(gated.release.set)

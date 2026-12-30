@@ -523,7 +523,7 @@
       if(job.session_id){state.session_id=job.session_id;save('tm-chat',{...state,messages:state.messages.slice(-40)})}
       for(let misses=0;job.status==='running';){
         await wait(2000);
-        try{job=await api(`/api/v1/chat/jobs/${encodeURIComponent(job.job_id)}`,null,undefined,'GET');misses=0;if(label&&job.stage!=='queued')label.textContent=job.stage_label}
+        try{job=await api(`/api/v1/chat/jobs/${encodeURIComponent(job.job_id)}`,null,undefined,'GET');misses=0;if(label&&job.stage!=='queued')label.textContent='Đang lập lịch…'}
         catch(e){if(!(e instanceof TypeError)||++misses>3)throw e}
       }
       if(job.status==='failed')throw Error(job.error||OFFLINE);

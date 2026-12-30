@@ -51,6 +51,10 @@ ACCENTED_PHRASES = {
     "da nang": "Đà Nẵng", "hoi an": "Hội An", "sai gon": "Sài Gòn", "da lat": "Đà Lạt", "phuong nam": "Phương Nam",
     "dan da": "Dân Dã", "lien hoa": "Liên Hoa", "hung vuong inn": "Hùng Vương Inn", "hung vuong": "Hùng Vương",
     "vinpearl hue": "Vinpearl Huế",
+    # Biển và danh thắng hay gặp tên tiếng Anh/không dấu khi nguồn không có name:vi.
+    "my khe": "Mỹ Khê", "son tra": "Sơn Trà", "non nuoc": "Non Nước", "ngu hanh son": "Ngũ Hành Sơn",
+    "thuan an": "Thuận An", "cua dai": "Cửa Đại",
+    "le ba dang": "Lê Bá Đảng", "nha trang": "Nha Trang", "vung tau": "Vũng Tàu", "phu quoc": "Phú Quốc",
 }
 # Lăng vua ở Huế, tên viết đúng như bảng giá vé có nguồn (app/data/ticket_prices.json): tên hai chữ chỉ có một cách
 # đọc. "Lang" đi kèm tên vua là "Lăng" (lăng tẩm), không phải "Làng".
@@ -102,13 +106,27 @@ def accented(name):
     return "".join(out) + name[last:]
 
 
+# "My Khe Beach Park" -> "Bãi biển Mỹ Khê": chỉ khi phần tên riêng đã biết dấu (không thì giữ tên tiếng Anh,
+# không đoán "Chợ Han").
+ENGLISH_KINDS = [(re.compile(r"^(.+?)\s+beach(?:\s+park)?$", re.I), "Bãi biển {}"),
+                 (re.compile(r"^(.+?)\s+museum$", re.I), "Bảo tàng {}"),
+                 (re.compile(r"^(.+?)\s+art\s+(?:foundation|center|centre)$", re.I), "Trung tâm Nghệ thuật {}"),
+                 (re.compile(r"^(.+?)\s+pagoda$", re.I), "Chùa {}"), (re.compile(r"^(.+?)\s+peninsula$", re.I), "Bán đảo {}"),
+                 (re.compile(r"^(.+?)\s+market$", re.I), "Chợ {}")]
+
+
 def display_name(name, tags=None):
-    """The name to show: OSM's Vietnamese name when tagged, ALL-CAPS names in title case, known phrases accented."""
+    """The name to show: OSM's Vietnamese name when tagged, ALL-CAPS names in title case, known phrases accented,
+    and "<Vietnamese name> Beach/Museum/…" said in Vietnamese."""
     vi = (tags or {}).get("name:vi")
     name = (vi if isinstance(vi, str) and vi.strip() else name).strip()
     if name.isupper() and len(name.split()) > 1:
         name = " ".join(w.capitalize() for w in name.split())
-    return accented(name)
+    name = accented(name)
+    for pattern, vietnamese in ENGLISH_KINDS:
+        if (m := pattern.match(name)) and not m.group(1).isascii():
+            return vietnamese.format(m.group(1))
+    return name
 
 
 # Viết thường, bỏ dấu (kể cả chữ Đ).
