@@ -8,7 +8,7 @@ Bộ này đo chất lượng lịch trình bằng số liệu, để đưa vào
   - Mỗi yêu cầu có 1–4 ngày, 1–6 người và mức chi tiết kiệm, vừa hoặc cao.
   - Sở thích gồm loại cụ thể (biển, chùa, cà phê, chay…) và chủ đề chung (lịch sử, thiên nhiên).
   - 9 yêu cầu có loại bị loại trừ, ví dụ "bỏ bảo tàng".
-  - 5 yêu cầu cố ý đặt ngân sách rất chặt.
+  - 6 yêu cầu tự nêu ngân sách, phần lớn cố ý rất chặt. Các yêu cầu khác dùng mức mặc định mà trợ lý tự tính.
 - **Chạy:** gọi đúng hệ thống đang chạy thật, gồm luồng lập lịch đa tác tử, Gemini và nguồn bản đồ OSM. Ngày đi là 14 ngày sau hôm chạy.
 - **Chấm:** bộ chấm độc lập ([trip_benchmark.py](../../app/evaluation/trip_benchmark.py)), không dùng phần tự kiểm tra của hệ thống. Cách đo theo bài báo TravelPlanner (Xie và cộng sự, 2024):
   - *micro*: tỉ lệ ràng buộc đạt trên tổng số ràng buộc;
