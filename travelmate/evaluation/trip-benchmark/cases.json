@@ -1,0 +1,648 @@
+{
+ "about": "50 yêu cầu chuyến đi cố định cho bộ đánh giá (app/evaluation/trip_benchmark.py). budget_vnd null: mức mặc định theo kiểu chi tiêu x người x ngày, như trợ lý tự tính; có số: ngân sách người dùng nêu (vài trường hợp cố ý chặt).",
+ "cases": [
+  {
+   "id": "01",
+   "destination": "Hà Nội",
+   "days": 2,
+   "travelers": 2,
+   "travel_style": "mid",
+   "interests": [
+    "ẩm thực",
+    "lịch sử"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "02",
+   "destination": "Hà Nội",
+   "days": 3,
+   "travelers": 4,
+   "travel_style": "budget",
+   "interests": [
+    "cà phê",
+    "phố cổ"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "03",
+   "destination": "Hà Nội",
+   "days": 1,
+   "travelers": 1,
+   "travel_style": "budget",
+   "interests": [
+    "bảo tàng"
+   ],
+   "avoid": [],
+   "budget_vnd": 600000
+  },
+  {
+   "id": "04",
+   "destination": "Hà Nội",
+   "days": 4,
+   "travelers": 2,
+   "travel_style": "high",
+   "interests": [
+    "chùa",
+    "ẩm thực"
+   ],
+   "avoid": [
+    "bảo tàng"
+   ],
+   "budget_vnd": null
+  },
+  {
+   "id": "05",
+   "destination": "Hà Nội",
+   "days": 2,
+   "travelers": 3,
+   "travel_style": "mid",
+   "interests": [
+    "chay"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "06",
+   "destination": "Huế",
+   "days": 3,
+   "travelers": 2,
+   "travel_style": "mid",
+   "interests": [
+    "biển",
+    "ẩm thực"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "07",
+   "destination": "Huế",
+   "days": 2,
+   "travelers": 2,
+   "travel_style": "budget",
+   "interests": [
+    "lăng",
+    "lịch sử"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "08",
+   "destination": "Huế",
+   "days": 1,
+   "travelers": 4,
+   "travel_style": "mid",
+   "interests": [
+    "chùa"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "09",
+   "destination": "Huế",
+   "days": 3,
+   "travelers": 1,
+   "travel_style": "budget",
+   "interests": [
+    "cà phê"
+   ],
+   "avoid": [
+    "bảo tàng"
+   ],
+   "budget_vnd": 1500000
+  },
+  {
+   "id": "10",
+   "destination": "Huế",
+   "days": 2,
+   "travelers": 5,
+   "travel_style": "high",
+   "interests": [
+    "ẩm thực"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "11",
+   "destination": "Đà Nẵng",
+   "days": 3,
+   "travelers": 2,
+   "travel_style": "mid",
+   "interests": [
+    "biển",
+    "hải sản"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "12",
+   "destination": "Đà Nẵng",
+   "days": 2,
+   "travelers": 4,
+   "travel_style": "budget",
+   "interests": [
+    "biển"
+   ],
+   "avoid": [
+    "bảo tàng"
+   ],
+   "budget_vnd": null
+  },
+  {
+   "id": "13",
+   "destination": "Đà Nẵng",
+   "days": 4,
+   "travelers": 2,
+   "travel_style": "high",
+   "interests": [
+    "thiên nhiên",
+    "ẩm thực"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "14",
+   "destination": "Đà Nẵng",
+   "days": 1,
+   "travelers": 2,
+   "travel_style": "budget",
+   "interests": [
+    "cầu"
+   ],
+   "avoid": [],
+   "budget_vnd": 400000
+  },
+  {
+   "id": "15",
+   "destination": "Đà Nẵng",
+   "days": 2,
+   "travelers": 6,
+   "travel_style": "mid",
+   "interests": [
+    "chùa",
+    "biển"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "16",
+   "destination": "Hội An",
+   "days": 2,
+   "travelers": 2,
+   "travel_style": "mid",
+   "interests": [
+    "phố cổ",
+    "ẩm thực"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "17",
+   "destination": "Hội An",
+   "days": 3,
+   "travelers": 2,
+   "travel_style": "budget",
+   "interests": [
+    "biển"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "18",
+   "destination": "Hội An",
+   "days": 1,
+   "travelers": 1,
+   "travel_style": "budget",
+   "interests": [
+    "cà phê"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "19",
+   "destination": "Hội An",
+   "days": 2,
+   "travelers": 4,
+   "travel_style": "high",
+   "interests": [
+    "lịch sử"
+   ],
+   "avoid": [
+    "chợ"
+   ],
+   "budget_vnd": null
+  },
+  {
+   "id": "20",
+   "destination": "Hội An",
+   "days": 3,
+   "travelers": 3,
+   "travel_style": "mid",
+   "interests": [
+    "chay",
+    "phố cổ"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "21",
+   "destination": "Đà Lạt",
+   "days": 3,
+   "travelers": 2,
+   "travel_style": "mid",
+   "interests": [
+    "thiên nhiên",
+    "cà phê"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "22",
+   "destination": "Đà Lạt",
+   "days": 2,
+   "travelers": 4,
+   "travel_style": "budget",
+   "interests": [
+    "chợ",
+    "ẩm thực"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "23",
+   "destination": "Đà Lạt",
+   "days": 4,
+   "travelers": 2,
+   "travel_style": "high",
+   "interests": [
+    "hồ",
+    "thác"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "24",
+   "destination": "Đà Lạt",
+   "days": 1,
+   "travelers": 2,
+   "travel_style": "budget",
+   "interests": [
+    "cà phê"
+   ],
+   "avoid": [],
+   "budget_vnd": 300000
+  },
+  {
+   "id": "25",
+   "destination": "Đà Lạt",
+   "days": 2,
+   "travelers": 3,
+   "travel_style": "mid",
+   "interests": [
+    "chùa"
+   ],
+   "avoid": [
+    "cà phê"
+   ],
+   "budget_vnd": null
+  },
+  {
+   "id": "26",
+   "destination": "Nha Trang",
+   "days": 3,
+   "travelers": 2,
+   "travel_style": "mid",
+   "interests": [
+    "biển",
+    "hải sản"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "27",
+   "destination": "Nha Trang",
+   "days": 2,
+   "travelers": 2,
+   "travel_style": "budget",
+   "interests": [
+    "tháp",
+    "lịch sử"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "28",
+   "destination": "Nha Trang",
+   "days": 4,
+   "travelers": 4,
+   "travel_style": "high",
+   "interests": [
+    "biển"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "29",
+   "destination": "Nha Trang",
+   "days": 1,
+   "travelers": 1,
+   "travel_style": "budget",
+   "interests": [
+    "hải sản"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "30",
+   "destination": "Nha Trang",
+   "days": 2,
+   "travelers": 5,
+   "travel_style": "mid",
+   "interests": [
+    "chùa",
+    "biển"
+   ],
+   "avoid": [
+    "bảo tàng"
+   ],
+   "budget_vnd": null
+  },
+  {
+   "id": "31",
+   "destination": "TP. Hồ Chí Minh",
+   "days": 2,
+   "travelers": 2,
+   "travel_style": "mid",
+   "interests": [
+    "ẩm thực",
+    "lịch sử"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "32",
+   "destination": "TP. Hồ Chí Minh",
+   "days": 3,
+   "travelers": 2,
+   "travel_style": "budget",
+   "interests": [
+    "chợ",
+    "cà phê"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "33",
+   "destination": "TP. Hồ Chí Minh",
+   "days": 1,
+   "travelers": 3,
+   "travel_style": "mid",
+   "interests": [
+    "bảo tàng"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "34",
+   "destination": "TP. Hồ Chí Minh",
+   "days": 4,
+   "travelers": 2,
+   "travel_style": "high",
+   "interests": [
+    "mua sắm",
+    "ẩm thực"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "35",
+   "destination": "TP. Hồ Chí Minh",
+   "days": 2,
+   "travelers": 4,
+   "travel_style": "budget",
+   "interests": [
+    "chùa"
+   ],
+   "avoid": [
+    "chợ"
+   ],
+   "budget_vnd": 800000
+  },
+  {
+   "id": "36",
+   "destination": "Hạ Long",
+   "days": 2,
+   "travelers": 2,
+   "travel_style": "mid",
+   "interests": [
+    "biển",
+    "hải sản"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "37",
+   "destination": "Hạ Long",
+   "days": 3,
+   "travelers": 4,
+   "travel_style": "budget",
+   "interests": [
+    "thiên nhiên"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "38",
+   "destination": "Hạ Long",
+   "days": 1,
+   "travelers": 2,
+   "travel_style": "mid",
+   "interests": [
+    "hang động"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "39",
+   "destination": "Hạ Long",
+   "days": 2,
+   "travelers": 1,
+   "travel_style": "high",
+   "interests": [
+    "biển"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "40",
+   "destination": "Hạ Long",
+   "days": 3,
+   "travelers": 3,
+   "travel_style": "mid",
+   "interests": [
+    "chùa",
+    "hải sản"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "41",
+   "destination": "Sa Pa",
+   "days": 3,
+   "travelers": 2,
+   "travel_style": "mid",
+   "interests": [
+    "thiên nhiên",
+    "ẩm thực"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "42",
+   "destination": "Sa Pa",
+   "days": 2,
+   "travelers": 4,
+   "travel_style": "budget",
+   "interests": [
+    "chợ"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "43",
+   "destination": "Sa Pa",
+   "days": 1,
+   "travelers": 2,
+   "travel_style": "budget",
+   "interests": [
+    "núi"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "44",
+   "destination": "Sa Pa",
+   "days": 4,
+   "travelers": 2,
+   "travel_style": "high",
+   "interests": [
+    "thác",
+    "nhà thờ"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "45",
+   "destination": "Sa Pa",
+   "days": 2,
+   "travelers": 3,
+   "travel_style": "mid",
+   "interests": [
+    "cà phê"
+   ],
+   "avoid": [
+    "chợ"
+   ],
+   "budget_vnd": null
+  },
+  {
+   "id": "46",
+   "destination": "Cần Thơ",
+   "days": 2,
+   "travelers": 2,
+   "travel_style": "mid",
+   "interests": [
+    "chợ nổi",
+    "ẩm thực"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "47",
+   "destination": "Cần Thơ",
+   "days": 3,
+   "travelers": 2,
+   "travel_style": "budget",
+   "interests": [
+    "chùa"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "48",
+   "destination": "Cần Thơ",
+   "days": 1,
+   "travelers": 4,
+   "travel_style": "mid",
+   "interests": [
+    "ẩm thực"
+   ],
+   "avoid": [],
+   "budget_vnd": null
+  },
+  {
+   "id": "49",
+   "destination": "Cần Thơ",
+   "days": 2,
+   "travelers": 1,
+   "travel_style": "budget",
+   "interests": [
+    "cà phê"
+   ],
+   "avoid": [],
+   "budget_vnd": 250000
+  },
+  {
+   "id": "50",
+   "destination": "Cần Thơ",
+   "days": 3,
+   "travelers": 5,
+   "travel_style": "high",
+   "interests": [
+    "vườn",
+    "lịch sử"
+   ],
+   "avoid": [
+    "bảo tàng"
+   ],
+   "budget_vnd": null
+  }
+ ]
+}
