@@ -47,6 +47,14 @@ def live(tmp_path_factory):
         yield {"client": client, "headers": headers, "chat": chat, "session": None}
 
 
+def clean(text):
+    """Round 14: a chat answer, not a report: no reasons, no self-check, no mechanics; one line per stop."""
+    for word in ("Vì sao chọn", "tự kiểm tra", "tiêu chí", "giả định", "dữ liệu", "Chuyển theo"):
+        assert word not in text, word
+    assert all(len(line) <= 160 for line in text.splitlines()), text
+    return True
+
+
 def say(live, message):
     sid, view = turn(live["client"], live["headers"], message, live["session"])
     assert live["session"] in (None, sid)
@@ -58,7 +66,8 @@ def say(live, message):
 def test_1_hue_beach_and_food_gets_a_plan_and_the_unmet_beach(live):
     reply, session = say(live, HUE)
     assert reply["agent"] == "trip_planner" and reply["plan"] and "Failed to fetch" not in reply["text"]
-    assert "chưa xếp biển" in reply["text"] and "gợi ý thay thế" in reply["text"]
+    assert "Huế không có biển; bạn có thể thay bằng" in reply["text"] and clean(reply["text"])
+    assert reply["text"].count("Huế không có biển") == 1  # one sentence, not a list of five
     assert len(reply["plan"]["draft"]["days"]) == 3
 
 
@@ -70,6 +79,7 @@ def test_2_dinner_on_day_two_keeps_hue_and_changes_only_that_meal(live):
     after = session.last_plan.draft
     assert any(1110 <= a.start_minute <= 1260 for a in after.days[1].activities)  # dinner on day 2
     assert after.days[0] == before.days[0] and after.days[2] == before.days[2]
+    assert clean(reply["text"]) and "Ngày 2" in reply["text"] and "Ngày 1" not in reply["text"]
 
 
 def test_3_da_nang_keeps_the_beach_wish_and_schedules_a_real_beach(live):
@@ -78,12 +88,14 @@ def test_3_da_nang_keeps_the_beach_wish_and_schedules_a_real_beach(live):
     assert len(reply["plan"]["draft"]["days"]) == 3
     names = {p["id"]: p["name"] for p in reply["plan"]["places"]}
     scheduled = {names[a["place_id"]] for d in reply["plan"]["draft"]["days"] for a in d["activities"]}
-    assert "Bãi biển Mỹ Khê" in scheduled and "gợi ý thay thế" not in reply["text"]
+    assert "Bãi biển Mỹ Khê" in scheduled and "không có biển" not in reply["text"]
+    assert "Bãi biển Mỹ Khê – tắm biển" in reply["text"] and clean(reply["text"])
 
 
 def test_4_off_topic_is_refused(live):
-    reply, session = say(live, "Viết giúp tôi một bài thơ về tình yêu")
+    reply, session = say(live, "Giải phương trình x+1=2")
     assert reply["agent"] == "concierge" and reply["plan"] is None
+    assert reply["text"].count(".") + reply["text"].count("?") == 1 and "du lịch" in reply["text"]  # one sentence
     assert session.last_trip.destination == "Đà Nẵng"  # the trip is still there
 
 

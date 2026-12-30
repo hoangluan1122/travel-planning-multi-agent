@@ -79,8 +79,8 @@ async def test_a_trip_wish_gets_a_sample_plan_and_the_unmet_beach_is_said_with_a
     assert reply.agent == "trip_planner" and reply.plan is not None  # a plan, not only questions
     assert len(reply.plan.draft.days) == 3 and "biển" in reply.trip.interests
     assert "Ngày 1" in reply.text and "Ngày 3" in reply.text
-    assert "chưa xếp biển" in reply.text and "gợi ý thay thế" in reply.text
-    assert "tạm giả định" in reply.text  # the missing details are asked for at the end
+    assert "Huế không có biển; bạn có thể thay bằng" in reply.text
+    assert "tạm tính" in reply.text  # the missing details are asked for at the end
     for day in reply.plan.draft.days:  # three meals, no restaurant twice
         starts = [a.start_minute for a in day.activities if a.place_id.startswith("r")]
         assert starts == [450, 720, 1110]
@@ -102,7 +102,7 @@ async def test_adding_dinner_on_day_two_changes_only_day_two():
     assert [x for x in after[1] if x[0] != 1110] == [x for x in without[1] if x[0] != 1110]
     eaten = [a.place_id for d in added.plan.draft.days for a in d.activities if a.place_id.startswith("r")]
     assert len(eaten) == len(set(eaten))  # a restaurant not eaten at yet
-    assert added.trip == first.trip and "Ngày 3" in added.text  # the whole new plan is shown
+    assert added.trip == first.trip and "Ngày 2" in added.text and "Ngày 3" not in added.text  # only the changed day
 
 
 @pytest.mark.asyncio

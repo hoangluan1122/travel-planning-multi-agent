@@ -135,12 +135,12 @@ async def test_trip_planner_collects_details_across_turns():
     service = ChatService(orchestrator, Provider())
     session, reply = await service.handle(None, "lên lịch trình đi Huế")
     # A plan at once, with the missing details assumed and asked for at the end (round 12).
-    assert reply.agent == "trip_planner" and reply.plan is not None and "tạm giả định" in reply.text
+    assert reply.agent == "trip_planner" and reply.plan is not None and "tạm tính" in reply.text
     assert reply.trip.travelers == 2 and (reply.trip.end_date - reply.trip.start_date).days == 2
     start = soon(5)
     session, reply = await service.handle(session.id, f"từ {start:%d/%m} đến {start + timedelta(days=1):%d/%m}, 2 người, 5 triệu")
     assert reply.plan is not None and reply.trip.destination == "Huế"
-    assert (reply.trip.start_date, reply.trip.budget_vnd) == (start, 5_000_000) and "tạm giả định" not in reply.text
+    assert (reply.trip.start_date, reply.trip.budget_vnd) == (start, 5_000_000) and "tạm tính" not in reply.text
     assert orchestrator.trips[0].travelers == 2 and len(reply.plan.draft.days) == 2
     _, reply = await service.handle(session.id, "chi phí bao nhiêu")
     assert reply.agent == "budget_advisor" and "tổng ước tính" in reply.text and "Mức vừa phải" in reply.text
